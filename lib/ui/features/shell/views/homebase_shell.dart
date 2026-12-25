@@ -1,0 +1,120 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../domain/models/app_destination.dart';
+import '../../../core/theme/app_themes.dart';
+import '../../../core/widgets/homebase_drawer.dart';
+import '../../expenses/view_models/expense_view_model.dart';
+import '../../expenses/views/expense_tracker_view.dart';
+import '../../homepage/views/homepage_view.dart';
+import '../../myday/view_models/myday_view_model.dart';
+import '../../myday/views/myday_view.dart';
+import '../../pomodoro/view_models/pomodoro_view_model.dart';
+import '../../pomodoro/views/pomodoro_view.dart';
+import '../../settings/view_models/settings_view_model.dart';
+import '../../settings/views/settings_view.dart';
+import '../../workouts/view_models/workout_view_model.dart';
+import '../../workouts/views/workout_tracker_view.dart';
+
+/// Shared page shell for each destination route using native MaterialPageRoute transitions.
+class HomeBasePageScaffold extends StatelessWidget {
+  const HomeBasePageScaffold({
+    super.key,
+    required this.destination,
+    required this.settingsViewModel,
+    required this.myDayViewModel,
+    required this.pomodoroViewModel,
+    required this.expenseViewModel,
+    required this.workoutViewModel,
+    required this.onNavigate,
+  });
+
+  final AppDestination destination;
+  final SettingsViewModel settingsViewModel;
+  final MyDayViewModel myDayViewModel;
+  final PomodoroViewModel pomodoroViewModel;
+  final ExpenseViewModel expenseViewModel;
+  final WorkoutViewModel workoutViewModel;
+  final void Function(AppDestination target, {required AppDestination from})
+  onNavigate;
+
+  void _resetAll() {
+    settingsViewModel.resetSettings();
+    myDayViewModel.reset();
+    pomodoroViewModel.reset();
+    expenseViewModel.reset();
+    workoutViewModel.reset();
+  }
+
+  String _exportBackup() {
+    return settingsViewModel.exportBackupJson(
+      routineCount: myDayViewModel.profiles.length,
+      todoCount: myDayViewModel.todos.length,
+      txCount: expenseViewModel.totalTransactionsCount,
+      workoutCount: workoutViewModel.workouts.length,
+    );
+  }
+
+  Widget _buildBody() {
+    return switch (destination) {
+      AppDestination.homepage => HomepageView(
+        myDayViewModel: myDayViewModel,
+        pomodoroViewModel: pomodoroViewModel,
+        expenseViewModel: expenseViewModel,
+        workoutViewModel: workoutViewModel,
+        settingsViewModel: settingsViewModel,
+        onNavigate: (target) => onNavigate(target, from: destination),
+      ),
+      AppDestination.myDay => MyDayView(viewModel: myDayViewModel),
+      AppDestination.pomodoro => PomodoroView(
+        viewModel: pomodoroViewModel,
+        myDayViewModel: myDayViewModel,
+      ),
+      AppDestination.expenses => ExpenseTrackerView(
+        viewModel: expenseViewModel,
+        settingsViewModel: settingsViewModel,
+      ),
+      AppDestination.workouts => WorkoutTrackerView(viewModel: workoutViewModel),
+      AppDestination.settings => SettingsView(
+        viewModel: settingsViewModel,
+        myDayViewModel: myDayViewModel,
+        pomodoroViewModel: pomodoroViewModel,
+        onExportBackup: _exportBackup,
+        onResetAll: _resetAll,
+      ),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: iconBrightness,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: iconBrightness,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarContrastEnforced: false,
+      ),
+      child: Scaffold(
+        backgroundColor: context.colors.surface,
+        drawerScrimColor: Colors.black.withValues(alpha: isDark ? 0.56 : 0.28),
+        drawer: HomeBaseDrawer(
+          currentDestination: destination,
+          onSelectDestination: (target) =>
+              onNavigate(target, from: destination),
+        ),
+        body: SafeArea(
+          top: false,
+          child: KeyedSubtree(
+            key: const Key('shell-content-host'),
+            child: _buildBody(),
+          ),
+        ),
+      ),
+    );
+  }
+}
