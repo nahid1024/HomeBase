@@ -15,6 +15,7 @@ class HomeBaseCard extends StatefulWidget {
     this.backgroundColor,
     this.radius = AppTokens.radiusLg,
     this.onTap,
+    this.onLongPress,
   });
 
   final Widget child;
@@ -24,6 +25,7 @@ class HomeBaseCard extends StatefulWidget {
   final Color? backgroundColor;
   final double radius;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   @override
   State<HomeBaseCard> createState() => _HomeBaseCardState();
@@ -39,6 +41,7 @@ class _HomeBaseCardState extends State<HomeBaseCard> {
     final resolvedBorder = widget.borderColor ?? colors.outlineVariant;
     final microDuration = AppMotion.resolveDuration(context, AppMotion.micro);
     final pressDuration = AppMotion.resolveDuration(context, AppMotion.press);
+    final isInteractive = widget.onTap != null || widget.onLongPress != null;
 
     final cardContainer = AnimatedContainer(
       duration: microDuration,
@@ -46,14 +49,18 @@ class _HomeBaseCardState extends State<HomeBaseCard> {
       decoration: BoxDecoration(
         color: resolvedBg,
         borderRadius: BorderRadius.circular(widget.radius),
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(widget.radius),
         border: Border.all(color: resolvedBorder, width: widget.borderWidth),
       ),
       clipBehavior: Clip.antiAlias,
       child: Material(
         type: MaterialType.transparency,
-        child: widget.onTap != null
+        child: isInteractive
             ? InkWell(
                 onTap: widget.onTap,
+                onLongPress: widget.onLongPress,
                 onHighlightChanged: (highlighted) {
                   if (_isPressed != highlighted) {
                     setState(() => _isPressed = highlighted);
@@ -67,7 +74,7 @@ class _HomeBaseCardState extends State<HomeBaseCard> {
       ),
     );
 
-    if (widget.onTap == null) {
+    if (!isInteractive) {
       return cardContainer;
     }
 

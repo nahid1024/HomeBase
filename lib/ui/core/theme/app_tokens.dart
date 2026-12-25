@@ -11,6 +11,24 @@ abstract final class AppTokens {
   static const double sectionGap = 24;
   static const double cardGap = 12;
 
+  static const EdgeInsets dialogInsetPaddingCompact = EdgeInsets.symmetric(
+    horizontal: 32,
+    vertical: 24,
+  );
+  static const double dialogMaxWidthCompact = 340;
+
+  static const EdgeInsets dialogInsetPaddingMedium = EdgeInsets.symmetric(
+    horizontal: 24,
+    vertical: 24,
+  );
+  static const double dialogMaxWidthMedium = 380;
+
+  static const EdgeInsets dialogInsetPaddingWide = EdgeInsets.symmetric(
+    horizontal: 14,
+    vertical: 24,
+  );
+  static const double dialogMaxWidthWide = 440;
+
   static const double radiusSm = 4;
   static const double radiusDefault = 8;
   static const double radiusMd = 12;

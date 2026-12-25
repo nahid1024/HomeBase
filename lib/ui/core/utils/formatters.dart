@@ -1,3 +1,5 @@
+import 'package:material_ui/material_ui.dart';
+
 abstract final class HomeBaseFormatters {
   static const List<String> _weekdays = [
     'Mon',
@@ -42,11 +44,76 @@ abstract final class HomeBaseFormatters {
     return '$hour12:$minute $amPm';
   }
 
+  static String formatTimeOfDay(TimeOfDay time, {required bool use24Hour}) {
+    final minute = time.minute.toString().padLeft(2, '0');
+    if (use24Hour) {
+      final hour = time.hour.toString().padLeft(2, '0');
+      return '$hour:$minute';
+    }
+    final amPm = time.hour >= 12 ? 'PM' : 'AM';
+    final rawHour = time.hour % 12;
+    final hour12 = (rawHour == 0 ? 12 : rawHour).toString().padLeft(2, '0');
+    return '$hour12:$minute $amPm';
+  }
+
+  static String formatShortDate(DateTime dt) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final target = DateTime(dt.year, dt.month, dt.day);
+    final diffDays = target.difference(today).inDays;
+    if (diffDays == 0) return 'Today';
+    if (diffDays == 1) return 'Tomorrow';
+    final month = _months[dt.month - 1];
+    return '$month ${dt.day}';
+  }
+
+  static String formatReminder(DateTime dt, {required bool use24Hour}) {
+    return '${formatShortDate(dt)}, ${formatClock(dt, use24Hour: use24Hour)}';
+  }
+
   static String formatMmSs(int totalSeconds) {
     final safe = totalSeconds < 0 ? 0 : totalSeconds;
     final mins = (safe ~/ 60).toString().padLeft(2, '0');
     final secs = (safe % 60).toString().padLeft(2, '0');
     return '$mins:$secs';
+  }
+
+  static String formatDurationCompact(Duration duration) {
+    final total = duration.inSeconds.clamp(0, 359999);
+    final hours = total ~/ 3600;
+    final minutes = (total % 3600) ~/ 60;
+    final seconds = total % 60;
+    final parts = <String>[];
+    if (hours > 0) {
+      parts.add('${hours}h');
+      if (minutes > 0 || seconds > 0) parts.add('${minutes}m');
+      if (seconds > 0) parts.add('${seconds}s');
+    } else if (minutes > 0) {
+      parts.add('${minutes}m');
+      if (seconds > 0) parts.add('${seconds}s');
+    } else {
+      parts.add('${seconds}s');
+    }
+    return parts.join(' ');
+  }
+
+  static String formatWeekdays(List<int> weekdays) {
+    final clean =
+        weekdays.where((d) => d >= 1 && d <= 7).toSet().toList()..sort();
+    if (clean.isEmpty) return '';
+    if (clean.length == 7) return 'Every day';
+    if (clean.length == 5 &&
+        clean[0] == 1 &&
+        clean[1] == 2 &&
+        clean[2] == 3 &&
+        clean[3] == 4 &&
+        clean[4] == 5) {
+      return 'Weekdays';
+    }
+    if (clean.length == 2 && clean[0] == 6 && clean[1] == 7) {
+      return 'Weekends';
+    }
+    return clean.map((d) => _weekdays[d - 1]).join(', ');
   }
 
   static String formatCurrency(

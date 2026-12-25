@@ -11,8 +11,8 @@ class AppSettings {
     this.use24HourClock = false,
     this.calendarSyncConnected = true,
     this.autoDnd = true,
-    this.currencyCode = 'USD',
-    this.currencySymbol = r'$',
+    this.currencyCode = 'BDT',
+    this.currencySymbol = '৳',
   });
 
   final HomeBaseThemeId themeId;

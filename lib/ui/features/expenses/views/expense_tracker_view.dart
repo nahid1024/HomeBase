@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/expense_models.dart';
@@ -29,162 +31,219 @@ class ExpenseTrackerView extends StatefulWidget {
 }
 
 class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
-  bool _showAddTxForm = false;
-  final TextEditingController _txTitleCtrl = TextEditingController();
-  final TextEditingController _txAmountCtrl = TextEditingController();
-  String _selectedCategory = 'Groceries';
-  String _selectedAccount = 'Checking';
-
-  @override
-  void dispose() {
-    _txTitleCtrl.dispose();
-    _txAmountCtrl.dispose();
-    super.dispose();
-  }
-
-  void _submitTransaction() {
-    final title = _txTitleCtrl.text.trim();
-    final amount = double.tryParse(_txAmountCtrl.text.trim());
-    if (title.isEmpty || amount == null || amount <= 0) return;
-
-    widget.viewModel.addTransaction(
-      title: title,
-      amount: amount,
-      category: _selectedCategory,
-      accountName: _selectedAccount,
-    );
-    _txTitleCtrl.clear();
-    _txAmountCtrl.clear();
-    setState(() => _showAddTxForm = false);
-  }
-
-  Future<void> _showAddAccountDialog() async {
-    final nameCtrl = TextEditingController();
-    final balanceCtrl = TextEditingController();
-    final ok = await showHomeBaseDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        final colors = dialogContext.colors;
-        return AlertDialog(
-          backgroundColor: colors.surfaceContainerLowest,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
-          title: Text(
-            'New Account',
-            style: HomeBaseTypography.titleLg(color: colors.onSurface),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Account Name',
-                  hintText: 'e.g., Travel Card',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: balanceCtrl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Starting Balance',
-                  hintText: '500.00',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Add'),
-            ),
-          ],
+  Future<void> _openAddAccountDialog() async {
+    final currencyCode = widget.settingsViewModel.settings.currencyCode;
+    final created =
+        await showHomeBaseDialog<({String name, double balance})>(
+          context: context,
+          builder: (_) => _AddAccountDialog(currencyCode: currencyCode),
         );
-      },
-    );
-    if (ok == true) {
-      final balance = double.tryParse(balanceCtrl.text.trim()) ?? 0;
+    if (created != null && mounted) {
       widget.viewModel.addAccount(
-        name: nameCtrl.text,
-        initialBalance: balance,
+        name: created.name,
+        initialBalance: created.balance,
       );
     }
-    nameCtrl.dispose();
-    balanceCtrl.dispose();
   }
 
-  Future<void> _showAddBudgetDialog() async {
-    final nameCtrl = TextEditingController();
-    final limitCtrl = TextEditingController();
-    final ok = await showHomeBaseDialog<bool>(
+  Future<void> _openAccountActionsDialog(Account acc) async {
+    final sym = widget.settingsViewModel.settings.currencySymbol;
+    final balStr = HomeBaseFormatters.formatCurrency(
+      acc.balance,
+      sym,
+      showDecimals: false,
+    );
+    final action = await _showEntityActionsDialog(
+      title: acc.name,
+      subtitle: 'Balance: $balStr',
+      editLabel: 'Edit Account',
+      deleteLabel: 'Delete Account',
+    );
+    if (!mounted) return;
+    if (action == 'edit') {
+      await showHomeBaseDialog<void>(
+        context: context,
+        builder: (_) => _EditAccountDialog(
+          account: acc,
+          viewModel: widget.viewModel,
+          currencyCode: widget.settingsViewModel.settings.currencyCode,
+          currencySymbol: sym,
+        ),
+      );
+    } else if (action == 'delete') {
+      widget.viewModel.deleteAccount(acc.id);
+    }
+  }
+
+  Future<void> _openNewBudgetDialog() async {
+    final result =
+        await showHomeBaseDialog<
+          ({String name, double limit, String? categoryFilter})
+        >(
+          context: context,
+          builder: (_) => _BudgetFormDialog(
+            currencyCode: widget.settingsViewModel.settings.currencyCode,
+            expenseCategories: widget.viewModel.expenseCategories,
+          ),
+        );
+    if (result != null && mounted) {
+      widget.viewModel.addBudget(
+        name: result.name,
+        limit: result.limit,
+        categoryFilter: result.categoryFilter,
+      );
+    }
+  }
+
+  Future<void> _openBudgetActionsDialog(Budget budget) async {
+    final sym = widget.settingsViewModel.settings.currencySymbol;
+    final limitStr = HomeBaseFormatters.formatCurrency(
+      budget.limit,
+      sym,
+      showDecimals: false,
+    );
+    final action = await _showEntityActionsDialog(
+      title: budget.name,
+      subtitle: '$limitStr limit',
+      editLabel: 'Edit Budget',
+      deleteLabel: 'Delete Budget',
+    );
+    if (!mounted) return;
+    if (action == 'edit') {
+      final updated =
+          await showHomeBaseDialog<
+            ({String name, double limit, String? categoryFilter})
+          >(
+            context: context,
+            builder: (_) => _BudgetFormDialog(
+              initialBudget: budget,
+              currencyCode: widget.settingsViewModel.settings.currencyCode,
+              expenseCategories: widget.viewModel.expenseCategories,
+            ),
+          );
+      if (updated != null && mounted) {
+        widget.viewModel.updateBudget(
+          budgetId: budget.id,
+          name: updated.name,
+          limit: updated.limit,
+          categoryFilter: updated.categoryFilter,
+        );
+      }
+    } else if (action == 'delete') {
+      widget.viewModel.deleteBudget(budget.id);
+    }
+  }
+
+  Future<void> _openTransactionSheet({
+    ExpenseTransaction? editingTx,
+    bool expenseOnly = false,
+    String? initialCategory,
+  }) async {
+    await showHomeBaseBottomSheet<void>(
       context: context,
+      builder: (_) => _TransactionSheet(
+        viewModel: widget.viewModel,
+        currencySymbol: widget.settingsViewModel.settings.currencySymbol,
+        editingTx: editingTx,
+        expenseOnly: expenseOnly,
+        initialCategory: initialCategory,
+      ),
+    );
+  }
+
+  Future<void> _openTransactionActionsDialog(ExpenseTransaction tx) async {
+    final sym = widget.settingsViewModel.settings.currencySymbol;
+    final isTransfer = tx.type == TransactionType.transfer;
+    final isIncome = tx.type == TransactionType.income;
+    final subtitle = isTransfer
+        ? '${HomeBaseFormatters.formatCurrency(tx.amount, sym)} · ${tx.accountName} → ${tx.toAccountName ?? ''}'
+        : '${HomeBaseFormatters.formatCurrency(isIncome ? tx.amount : -tx.amount, sym, signed: true)} · ${tx.accountName}';
+
+    final action = await _showEntityActionsDialog(
+      title: tx.title,
+      subtitle: subtitle,
+      editLabel: isTransfer ? null : 'Edit Transaction',
+      deleteLabel: 'Delete Transaction',
+    );
+    if (!mounted) return;
+    if (action == 'edit' && !isTransfer) {
+      await _openTransactionSheet(editingTx: tx);
+    } else if (action == 'delete') {
+      widget.viewModel.deleteTransaction(tx.id);
+    }
+  }
+
+  Future<String?> _showEntityActionsDialog({
+    required String title,
+    required String subtitle,
+    required String? editLabel,
+    required String deleteLabel,
+  }) {
+    return showHomeBaseDialog<String>(
+      context: context,
+      barrierDismissible: true,
       builder: (dialogContext) {
         final colors = dialogContext.colors;
-        return AlertDialog(
+        return Dialog(
           backgroundColor: colors.surfaceContainerLowest,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+            borderRadius: BorderRadius.circular(AppTokens.radiusXl),
             side: BorderSide(color: colors.outlineVariant),
           ),
-          title: Text(
-            'New Budget',
-            style: HomeBaseTypography.titleLg(color: colors.onSurface),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Budget Name',
-                  hintText: 'e.g., Groceries',
-                  border: OutlineInputBorder(),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  title,
+                  style: HomeBaseTypography.titleMd(
+                    color: colors.onSurface,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: limitCtrl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: HomeBaseTypography.labelSm(
+                    color: colors.onSurfaceVariant,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
-                decoration: const InputDecoration(
-                  labelText: 'Monthly Limit',
-                  hintText: '400',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 14),
+                if (editLabel != null) ...[
+                  _DialogActionButton(
+                    icon: Icons.edit_outlined,
+                    label: editLabel,
+                    backgroundColor: colors.surfaceContainerLow,
+                    borderColor: colors.outlineVariant,
+                    iconColor: colors.primary,
+                    textColor: colors.onSurface,
+                    onTap: () => Navigator.of(dialogContext).pop('edit'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                _DialogActionButton(
+                  icon: Icons.delete_outline,
+                  label: deleteLabel,
+                  backgroundColor: colors.errorContainer,
+                  borderColor: colors.errorContainer,
+                  iconColor: colors.onErrorContainer,
+                  textColor: colors.onErrorContainer,
+                  onTap: () => Navigator.of(dialogContext).pop('delete'),
                 ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancel'),
+                ),
+              ],
             ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Create'),
-            ),
-          ],
+          ),
         );
       },
     );
-    if (ok == true) {
-      final limit = double.tryParse(limitCtrl.text.trim()) ?? 0;
-      widget.viewModel.addBudget(name: nameCtrl.text, limit: limit);
-    }
-    nameCtrl.dispose();
-    limitCtrl.dispose();
   }
 
   @override
@@ -204,11 +263,6 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
             builder: (context, _) {
               final vm = widget.viewModel;
               final sym = widget.settingsViewModel.settings.currencySymbol;
-              final accountNames = vm.accounts.map((a) => a.name).toList();
-              final activeDropdownAccount =
-                  accountNames.contains(_selectedAccount)
-                  ? _selectedAccount
-                  : (accountNames.isNotEmpty ? accountNames.first : 'Checking');
 
               return SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(
@@ -262,7 +316,8 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                   ),
                                   clipBehavior: Clip.antiAlias,
                                   child: InkWell(
-                                    onTap: _showAddAccountDialog,
+                                    key: const Key('add-account-button'),
+                                    onTap: _openAddAccountDialog,
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 12,
@@ -300,14 +355,12 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                     crossAxisCount: 3,
                                     crossAxisSpacing: 8,
                                     mainAxisSpacing: 8,
-                                    mainAxisExtent: 58,
+                                    mainAxisExtent: 64,
                                   ),
                               itemBuilder: (context, index) {
                                 final acc = vm.accounts[index];
                                 final selected =
-                                    vm.selectedAccountFilter == acc.name ||
-                                    (vm.selectedAccountFilter == null &&
-                                        index == 0);
+                                    vm.selectedAccountFilter == acc.name;
                                 return AnimatedContainer(
                                   duration: AppMotion.resolveDuration(
                                     context,
@@ -333,6 +386,8 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                     child: InkWell(
                                       onTap: () =>
                                           vm.selectAccountFilter(acc.name),
+                                      onLongPress: () =>
+                                          _openAccountActionsDialog(acc),
                                       child: Padding(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 10,
@@ -398,7 +453,7 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                 ).copyWith(letterSpacing: 0.8),
                               ),
                               InkWell(
-                                onTap: _showAddBudgetDialog,
+                                onTap: _openNewBudgetDialog,
                                 borderRadius: BorderRadius.circular(
                                   AppTokens.radiusFull,
                                 ),
@@ -435,12 +490,12 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                             _BudgetCard(
                               budget: vm.budgets[i],
                               currencySymbol: sym,
-                              accentColor: i == 0
-                                  ? colors.primary
-                                  : colors.secondary,
-                              remainingColor: i == 0
-                                  ? hb.success
-                                  : colors.secondary,
+                              onTap: () => _openTransactionSheet(
+                                expenseOnly: true,
+                                initialCategory: vm.budgets[i].categoryFilter,
+                              ),
+                              onLongPress: () =>
+                                  _openBudgetActionsDialog(vm.budgets[i]),
                             ),
                           ],
                         ],
@@ -458,16 +513,19 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                'TRANSACTIONS',
-                                style: HomeBaseTypography.labelMd(
-                                  color: colors.onSurfaceVariant,
-                                ).copyWith(letterSpacing: 0.8),
-                              ),
-                              FilledButton.icon(
-                                onPressed: () => setState(
-                                  () => _showAddTxForm = !_showAddTxForm,
+                              Expanded(
+                                child: Text(
+                                  'TRANSACTIONS',
+                                  style: HomeBaseTypography.labelMd(
+                                    color: colors.onSurfaceVariant,
+                                  ).copyWith(letterSpacing: 0.8),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton.icon(
+                                key: const Key('add-transaction-button'),
+                                onPressed: () => _openTransactionSheet(),
                                 style: FilledButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 14,
@@ -477,7 +535,7 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                 ),
                                 icon: const Icon(Icons.add, size: 16),
                                 label: Text(
-                                  'Add Expense',
+                                  'Add Transaction',
                                   style: HomeBaseTypography.labelMd(
                                     color: colors.onPrimary,
                                   ),
@@ -486,162 +544,6 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          HomeBaseExpandable(
-                            expanded: _showAddTxForm,
-                            child: Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: HomeBaseCard(
-                                borderColor: colors.primary,
-                                child: Column(
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          flex: 2,
-                                          child: TextField(
-                                            controller: _txTitleCtrl,
-                                            decoration: const InputDecoration(
-                                              hintText: 'Merchant or title',
-                                              isDense: true,
-                                              border: OutlineInputBorder(),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          flex: 1,
-                                          child: TextField(
-                                            controller: _txAmountCtrl,
-                                            keyboardType:
-                                                const TextInputType.numberWithOptions(
-                                                  decimal: true,
-                                                ),
-                                            style: HomeBaseTypography.monoSm(
-                                              color: colors.onSurface,
-                                            ),
-                                            decoration: const InputDecoration(
-                                              hintText: '24.50',
-                                              isDense: true,
-                                              border: OutlineInputBorder(),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child:
-                                              DropdownButtonFormField<String>(
-                                                initialValue: _selectedCategory,
-                                                dropdownColor:
-                                                    colors.surfaceContainerLowest,
-                                                isExpanded: true,
-                                                isDense: true,
-                                                decoration: const InputDecoration(
-                                                  border: OutlineInputBorder(),
-                                                  contentPadding:
-                                                      EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 10,
-                                                      ),
-                                                ),
-                                                items: const [
-                                                  DropdownMenuItem(
-                                                    value: 'Groceries',
-                                                    child: Text('Groceries'),
-                                                  ),
-                                                  DropdownMenuItem(
-                                                    value: 'Dining',
-                                                    child: Text('Dining'),
-                                                  ),
-                                                  DropdownMenuItem(
-                                                    value: 'Subscription',
-                                                    child: Text('Subscription'),
-                                                  ),
-                                                  DropdownMenuItem(
-                                                    value: 'Transport',
-                                                    child: Text('Transport'),
-                                                  ),
-                                                  DropdownMenuItem(
-                                                    value: 'Income',
-                                                    child: Text('Income'),
-                                                  ),
-                                                ],
-                                                onChanged: (v) {
-                                                  if (v != null) {
-                                                    setState(
-                                                      () =>
-                                                          _selectedCategory = v,
-                                                    );
-                                                  }
-                                                },
-                                              ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child:
-                                              DropdownButtonFormField<String>(
-                                                initialValue:
-                                                    activeDropdownAccount,
-                                                dropdownColor:
-                                                    colors.surfaceContainerLowest,
-                                                isExpanded: true,
-                                                isDense: true,
-                                                decoration: const InputDecoration(
-                                                  border: OutlineInputBorder(),
-                                                  contentPadding:
-                                                      EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 10,
-                                                      ),
-                                                ),
-                                                items: [
-                                                  for (final name
-                                                      in accountNames)
-                                                    DropdownMenuItem(
-                                                      value: name,
-                                                      child: Text(name),
-                                                    ),
-                                                ],
-                                                onChanged: (v) {
-                                                  if (v != null) {
-                                                    setState(
-                                                      () =>
-                                                          _selectedAccount = v,
-                                                    );
-                                                  }
-                                                },
-                                              ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
-                                      children: [
-                                        TextButton(
-                                          onPressed: () => setState(
-                                            () => _showAddTxForm = false,
-                                          ),
-                                          child: const Text('Cancel'),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        FilledButton(
-                                          onPressed: _submitTransaction,
-                                          style: FilledButton.styleFrom(
-                                            shape: const StadiumBorder(),
-                                          ),
-                                          child: const Text('Save'),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
 
                           // Filter Pills
                           SingleChildScrollView(
@@ -654,8 +556,7 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                       ExpenseFilter.all => 'All',
                                       ExpenseFilter.expense => 'Expenses',
                                       ExpenseFilter.income => 'Income',
-                                      ExpenseFilter.subscription =>
-                                        'Subscriptions',
+                                      ExpenseFilter.transfer => 'Transfers',
                                     },
                                     selected: vm.typeFilter == filter,
                                     onTap: () => vm.selectTypeFilter(filter),
@@ -702,7 +603,10 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                           children: [
                                             for (
                                               int i = 0;
-                                              i < vm.filteredTransactions.length;
+                                              i <
+                                                  vm
+                                                      .filteredTransactions
+                                                      .length;
                                               i++
                                             ) ...[
                                               if (i > 0)
@@ -713,6 +617,10 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                               _TransactionRow(
                                                 tx: vm.filteredTransactions[i],
                                                 currencySymbol: sym,
+                                                onLongPress: () =>
+                                                    _openTransactionActionsDialog(
+                                                      vm.filteredTransactions[i],
+                                                    ),
                                               ),
                                             ],
                                           ],
@@ -739,19 +647,41 @@ class _BudgetCard extends StatelessWidget {
   const _BudgetCard({
     required this.budget,
     required this.currencySymbol,
-    required this.accentColor,
-    required this.remainingColor,
+    required this.onTap,
+    required this.onLongPress,
   });
 
   final Budget budget;
   final String currencySymbol;
-  final Color accentColor;
-  final Color remainingColor;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final hb = context.hbColors;
+    final pct = (budget.progress * 100).round();
+    final Color barColor;
+    final Color remainingColor;
+
+    if (budget.isOverBudget) {
+      barColor = colors.error;
+      remainingColor = colors.error;
+    } else if (pct < 50) {
+      barColor = colors.primary;
+      remainingColor = hb.success;
+    } else {
+      barColor = colors.secondary;
+      remainingColor = colors.secondary;
+    }
+
+    final remainingLabel = budget.isOverBudget
+        ? '${HomeBaseFormatters.formatCurrency(budget.signedRemaining.abs(), currencySymbol, showDecimals: false)} over'
+        : '${HomeBaseFormatters.formatCurrency(budget.signedRemaining, currencySymbol, showDecimals: false)} left';
+
     return HomeBaseCard(
+      onTap: onTap,
+      onLongPress: onLongPress,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -775,7 +705,7 @@ class _BudgetCard extends StatelessWidget {
                 ),
               ),
               HomeBaseAnimatedText(
-                '${HomeBaseFormatters.formatCurrency(budget.remaining, currencySymbol, showDecimals: false)} left',
+                remainingLabel,
                 style: HomeBaseTypography.monoSm(color: remainingColor),
               ),
             ],
@@ -785,7 +715,7 @@ class _BudgetCard extends StatelessWidget {
             value: budget.progress,
             minHeight: 10,
             backgroundColor: colors.surfaceContainer,
-            color: accentColor,
+            color: barColor,
           ),
           const SizedBox(height: 8),
           Row(
@@ -856,10 +786,15 @@ class _FilterPill extends StatelessWidget {
 }
 
 class _TransactionRow extends StatelessWidget {
-  const _TransactionRow({required this.tx, required this.currencySymbol});
+  const _TransactionRow({
+    required this.tx,
+    required this.currencySymbol,
+    required this.onLongPress,
+  });
 
   final ExpenseTransaction tx;
   final String currencySymbol;
+  final VoidCallback onLongPress;
 
   IconData _resolveIcon(String key) {
     return switch (key) {
@@ -868,6 +803,7 @@ class _TransactionRow extends StatelessWidget {
       'south_west' => Icons.south_west,
       'local_cafe' => Icons.local_cafe_outlined,
       'directions_car' => Icons.directions_car_outlined,
+      'swap_horiz' => Icons.swap_horiz,
       _ => Icons.receipt_long_outlined,
     };
   }
@@ -877,61 +813,1442 @@ class _TransactionRow extends StatelessWidget {
     final colors = context.colors;
     final hb = context.hbColors;
     final isIncome = tx.type == TransactionType.income;
-    final isSub = tx.type == TransactionType.subscription;
+    final isTransfer = tx.type == TransactionType.transfer;
+    final isSub = tx.category == 'Subscription';
 
     final iconBg = isIncome
         ? hb.surfaceVariantTint
         : colors.surfaceContainerLow;
     final iconFg = isIncome
         ? hb.success
-        : (isSub || tx.category == 'Dining'
-              ? colors.secondary
-              : colors.primary);
-    final signedAmt = isIncome ? tx.amount : -tx.amount;
+        : (isTransfer
+              ? colors.primary
+              : (isSub || tx.category == 'Dining'
+                    ? colors.secondary
+                    : colors.primary));
 
-    return Padding(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            ),
-            child: Icon(_resolveIcon(tx.iconKey), size: 20, color: iconFg),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tx.title,
-                  style: HomeBaseTypography.titleMd(color: colors.onSurface),
+    final subtitle = isTransfer
+        ? '${tx.accountName} → ${tx.toAccountName ?? ''}'
+        : '${tx.category} · ${tx.accountName}';
+
+    final amountText = isTransfer
+        ? HomeBaseFormatters.formatCurrency(tx.amount, currencySymbol)
+        : HomeBaseFormatters.formatCurrency(
+            isIncome ? tx.amount : -tx.amount,
+            currencySymbol,
+            signed: true,
+          );
+
+    final amountColor = isIncome
+        ? hb.success
+        : (isTransfer ? colors.onSurfaceVariant : colors.onSurface);
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onLongPress: onLongPress,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                 ),
-                Text(
-                  '${tx.category} · ${tx.accountName}',
-                  style: HomeBaseTypography.labelSm(
+                child: Icon(_resolveIcon(tx.iconKey), size: 20, color: iconFg),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tx.title,
+                      style: HomeBaseTypography.titleMd(
+                        color: colors.onSurface,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: HomeBaseTypography.labelSm(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                amountText,
+                style: HomeBaseTypography.monoSm(color: amountColor),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DialogActionButton extends StatelessWidget {
+  const _DialogActionButton({
+    required this.icon,
+    required this.label,
+    required this.backgroundColor,
+    required this.borderColor,
+    required this.iconColor,
+    required this.textColor,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color backgroundColor;
+  final Color borderColor;
+  final Color iconColor;
+  final Color textColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: backgroundColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        side: BorderSide(color: borderColor),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: iconColor),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: HomeBaseTypography.labelLg(color: textColor),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AddAccountDialog extends StatefulWidget {
+  const _AddAccountDialog({required this.currencyCode});
+
+  final String currencyCode;
+
+  @override
+  State<_AddAccountDialog> createState() => _AddAccountDialogState();
+}
+
+class _AddAccountDialogState extends State<_AddAccountDialog> {
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _balanceCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _balanceCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) return;
+    final bal = double.tryParse(_balanceCtrl.text.trim()) ?? 0;
+    Navigator.of(context).pop((name: name, balance: bal));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Dialog(
+      insetPadding: AppTokens.dialogInsetPaddingMedium,
+      backgroundColor: colors.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppTokens.dialogMaxWidthMedium,
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'New Account',
+                    style: HomeBaseTypography.titleLg(color: colors.onSurface),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.close,
+                    size: 20,
                     color: colors.onSurfaceVariant,
+                  ),
+                  tooltip: 'Close new account',
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Account Name',
+              style: HomeBaseTypography.labelMd(color: colors.onSurface),
+            ),
+            const SizedBox(height: 4),
+            TextField(
+              key: const Key('new-account-name-input'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                hintText: 'e.g., bKash, Nagad, City Bank',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Starting Balance (${widget.currencyCode})',
+              style: HomeBaseTypography.labelMd(color: colors.onSurface),
+            ),
+            const SizedBox(height: 4),
+            TextField(
+              key: const Key('new-account-balance-input'),
+              controller: _balanceCtrl,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              style: HomeBaseTypography.monoSm(color: colors.onSurface),
+              decoration: const InputDecoration(
+                hintText: '5000',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _submit,
+                  style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                  child: const Text('Add Account'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      ),
+      ),
+    );
+  }
+}
+
+class _EditAccountDialog extends StatefulWidget {
+  const _EditAccountDialog({
+    required this.account,
+    required this.viewModel,
+    required this.currencyCode,
+    required this.currencySymbol,
+  });
+
+  final Account account;
+  final ExpenseViewModel viewModel;
+  final String currencyCode;
+  final String currencySymbol;
+
+  @override
+  State<_EditAccountDialog> createState() => _EditAccountDialogState();
+}
+
+class _EditAccountDialogState extends State<_EditAccountDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _balanceCtrl;
+  final TextEditingController _transferAmountCtrl = TextEditingController();
+  String? _destAccountId;
+  String? _transferError;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.account.name);
+    _balanceCtrl = TextEditingController(
+      text: widget.account.balance.toStringAsFixed(
+        widget.account.balance == widget.account.balance.roundToDouble()
+            ? 0
+            : 2,
+      ),
+    );
+    final others = widget.viewModel.accounts
+        .where((a) => a.id != widget.account.id)
+        .toList();
+    if (others.isNotEmpty) {
+      _destAccountId = others.first.id;
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _balanceCtrl.dispose();
+    _transferAmountCtrl.dispose();
+    super.dispose();
+  }
+
+  void _saveChanges() {
+    final name = _nameCtrl.text.trim();
+    final balance = double.tryParse(_balanceCtrl.text.trim());
+    if (name.isEmpty || balance == null) return;
+    widget.viewModel.updateAccount(
+      accountId: widget.account.id,
+      name: name,
+      balance: balance,
+    );
+    Navigator.of(context).pop();
+  }
+
+  void _transferFunds() {
+    final destId = _destAccountId;
+    final amt = double.tryParse(_transferAmountCtrl.text.trim()) ?? 0;
+    if (destId == null || destId.isEmpty) {
+      setState(() => _transferError = 'No other accounts available.');
+      return;
+    }
+    final err = widget.viewModel.transferFunds(
+      fromAccountId: widget.account.id,
+      toAccountId: destId,
+      amount: amt,
+    );
+    if (err != null) {
+      setState(() => _transferError = err);
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final hb = context.hbColors;
+    final others = widget.viewModel.accounts
+        .where((a) => a.id != widget.account.id)
+        .toList();
+
+    return Dialog(
+      insetPadding: AppTokens.dialogInsetPaddingWide,
+      backgroundColor: colors.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppTokens.dialogMaxWidthWide,
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Edit Account',
+                    style: HomeBaseTypography.titleLg(color: colors.onSurface),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.close,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  tooltip: 'Close edit account',
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Account Name',
+              style: HomeBaseTypography.labelMd(color: colors.onSurface),
+            ),
+            const SizedBox(height: 4),
+            TextField(
+              key: const Key('edit-account-name-input'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Balance (${widget.currencyCode})',
+              style: HomeBaseTypography.labelMd(color: colors.onSurface),
+            ),
+            const SizedBox(height: 4),
+            TextField(
+              key: const Key('edit-account-balance-input'),
+              controller: _balanceCtrl,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              style: HomeBaseTypography.monoSm(color: colors.onSurface),
+              decoration: const InputDecoration(
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(
+                onPressed: _saveChanges,
+                style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                child: const Text('Save Changes'),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Divider(color: colors.outlineVariant, height: 1),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Icon(Icons.swap_horiz, size: 18, color: colors.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Transfer to Another Account',
+                    style: HomeBaseTypography.titleMd(color: colors.onSurface),
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            HomeBaseFormatters.formatCurrency(
-              signedAmt,
-              currencySymbol,
-              signed: true,
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: others.isEmpty
+                      ? InputDecorator(
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                          ),
+                          child: Text(
+                            'No other accounts',
+                            style: HomeBaseTypography.bodyMd(
+                              color: colors.onSurfaceVariant,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        )
+                      : DropdownButtonFormField<String>(
+                          key: const Key('transfer-dest-dropdown'),
+                          initialValue: _destAccountId,
+                          dropdownColor: colors.surfaceContainerLowest,
+                          isExpanded: true,
+                          isDense: true,
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                          ),
+                          items: [
+                            for (final acc in others)
+                              DropdownMenuItem<String>(
+                                value: acc.id,
+                                child: Text(acc.name),
+                              ),
+                          ],
+                          onChanged: (val) =>
+                              setState(() => _destAccountId = val),
+                        ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    key: const Key('transfer-amount-input'),
+                    controller: _transferAmountCtrl,
+                    enabled: others.isNotEmpty,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    style: HomeBaseTypography.monoSm(color: colors.onSurface),
+                    decoration: InputDecoration(
+                      hintText: '${widget.currencySymbol} Amount',
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            style: HomeBaseTypography.monoSm(
-              color: isIncome ? hb.success : colors.onSurface,
+            if (_transferError != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _transferError!,
+                style: HomeBaseTypography.labelSm(color: colors.error),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Close'),
+                ),
+                OutlinedButton(
+                  key: const Key('transfer-funds-button'),
+                  onPressed: others.isEmpty ? null : _transferFunds,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: hb.surfaceVariantTint,
+                    side: BorderSide(color: colors.primary),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: Text(
+                    'Transfer',
+                    style: HomeBaseTypography.labelMd(color: colors.primary),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      ),
+      ),
+    );
+  }
+}
+
+class _BudgetFormDialog extends StatefulWidget {
+  const _BudgetFormDialog({
+    this.initialBudget,
+    required this.currencyCode,
+    required this.expenseCategories,
+  });
+
+  final Budget? initialBudget;
+  final String currencyCode;
+  final List<String> expenseCategories;
+
+  @override
+  State<_BudgetFormDialog> createState() => _BudgetFormDialogState();
+}
+
+class _BudgetFormDialogState extends State<_BudgetFormDialog> {
+  static const String _allOption = '__all__';
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _limitCtrl;
+  late String _selectedCategory;
+
+  bool get _isEditing => widget.initialBudget != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final b = widget.initialBudget;
+    _nameCtrl = TextEditingController(text: b?.name ?? '');
+    _limitCtrl = TextEditingController(
+      text: b == null
+          ? ''
+          : b.limit.toStringAsFixed(
+              b.limit == b.limit.roundToDouble() ? 0 : 2,
+            ),
+    );
+    _selectedCategory = b?.categoryFilter ?? _allOption;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _limitCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _nameCtrl.text.trim();
+    final limit = double.tryParse(_limitCtrl.text.trim()) ?? 0;
+    if (name.isEmpty || limit <= 0) return;
+    Navigator.of(context).pop((
+      name: name,
+      limit: limit,
+      categoryFilter: _selectedCategory == _allOption ? null : _selectedCategory,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final categoryItems = <String>[
+      ...widget.expenseCategories,
+      if (_selectedCategory != _allOption &&
+          !widget.expenseCategories.contains(_selectedCategory))
+        _selectedCategory,
+    ];
+
+    return Dialog(
+      insetPadding: AppTokens.dialogInsetPaddingWide,
+      backgroundColor: colors.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppTokens.dialogMaxWidthWide,
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _isEditing ? 'Edit Budget' : 'New Budget',
+                    style: HomeBaseTypography.titleLg(color: colors.onSurface),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.close,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  tooltip: 'Close budget dialog',
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Budget Name',
+              style: HomeBaseTypography.labelMd(color: colors.onSurface),
+            ),
+            const SizedBox(height: 4),
+            TextField(
+              key: const Key('budget-name-input'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                hintText: 'e.g., Groceries, Transport',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Category',
+                        style: HomeBaseTypography.labelMd(
+                          color: colors.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      DropdownButtonFormField<String>(
+                        key: const Key('budget-category-dropdown'),
+                        initialValue: _selectedCategory,
+                        dropdownColor: colors.surfaceContainerLowest,
+                        isExpanded: true,
+                        isDense: true,
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 10,
+                          ),
+                        ),
+                        items: [
+                          const DropdownMenuItem<String>(
+                            value: _allOption,
+                            child: Text('All expenses'),
+                          ),
+                          for (final cat in categoryItems)
+                            DropdownMenuItem<String>(
+                              value: cat,
+                              child: Text(cat),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() => _selectedCategory = v);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Limit (${widget.currencyCode})',
+                        style: HomeBaseTypography.labelMd(
+                          color: colors.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      TextField(
+                        key: const Key('budget-limit-input'),
+                        controller: _limitCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        style: HomeBaseTypography.monoSm(
+                          color: colors.onSurface,
+                        ),
+                        decoration: const InputDecoration(
+                          hintText: '5000',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: _submit,
+                  style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                  child: Text(_isEditing ? 'Save Changes' : 'Create Budget'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      ),
+      ),
+    );
+  }
+}
+
+class _TransactionSheet extends StatefulWidget {
+  const _TransactionSheet({
+    required this.viewModel,
+    required this.currencySymbol,
+    this.editingTx,
+    this.expenseOnly = false,
+    this.initialCategory,
+  });
+
+  final ExpenseViewModel viewModel;
+  final String currencySymbol;
+  final ExpenseTransaction? editingTx;
+  final bool expenseOnly;
+  final String? initialCategory;
+
+  @override
+  State<_TransactionSheet> createState() => _TransactionSheetState();
+}
+
+class _TransactionSheetState extends State<_TransactionSheet> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _amountCtrl;
+  late bool _isIncome;
+  late String _selectedCategory;
+  late String _selectedAccount;
+
+  @override
+  void initState() {
+    super.initState();
+    final tx = widget.editingTx;
+    _isIncome = tx != null && tx.type == TransactionType.income;
+    _titleCtrl = TextEditingController(text: tx?.title ?? '');
+    _amountCtrl = TextEditingController(
+      text: tx == null
+          ? ''
+          : tx.amount.toStringAsFixed(
+              tx.amount == tx.amount.roundToDouble() ? 0 : 2,
+            ),
+    );
+
+    final cats = _isIncome
+        ? widget.viewModel.incomeCategories
+        : widget.viewModel.expenseCategories;
+    final desiredCategory = tx?.category ?? widget.initialCategory;
+    if (desiredCategory != null && desiredCategory.isNotEmpty) {
+      if (!cats.contains(desiredCategory)) {
+        widget.viewModel.addCategory(
+          isIncome: _isIncome,
+          name: desiredCategory,
+        );
+      }
+      _selectedCategory = desiredCategory;
+    } else {
+      _selectedCategory = cats.isNotEmpty ? cats.first : 'Groceries';
+    }
+
+    final accountNames = widget.viewModel.accounts.map((a) => a.name).toList();
+    final preferredAcc =
+        tx?.accountName ?? widget.viewModel.selectedAccountFilter;
+    if (preferredAcc != null && accountNames.contains(preferredAcc)) {
+      _selectedAccount = preferredAcc;
+    } else {
+      _selectedAccount = accountNames.isNotEmpty
+          ? accountNames.first
+          : 'Checking';
+    }
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  void _setKind(bool isIncome) {
+    if (_isIncome == isIncome) return;
+    final nextCats = isIncome
+        ? widget.viewModel.incomeCategories
+        : widget.viewModel.expenseCategories;
+    setState(() {
+      _isIncome = isIncome;
+      _selectedCategory = nextCats.isNotEmpty ? nextCats.first : '';
+    });
+  }
+
+  Future<void> _openAddCategoryDialog() async {
+    final added = await showHomeBaseDialog<String>(
+      context: context,
+      builder: (_) => const _AddCategoryDialog(),
+    );
+    if (added != null && added.trim().isNotEmpty && mounted) {
+      final clean = added.trim();
+      widget.viewModel.addCategory(isIncome: _isIncome, name: clean);
+      setState(() => _selectedCategory = clean);
+    }
+  }
+
+  Future<void> _confirmDeleteCategory(String category) async {
+    final cats = _isIncome
+        ? widget.viewModel.incomeCategories
+        : widget.viewModel.expenseCategories;
+    if (cats.length <= 1) return;
+
+    final kindWord = _isIncome ? 'income' : 'expense';
+    final confirmed = await showHomeBaseDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colors = dialogContext.colors;
+        return Dialog(
+          backgroundColor: colors.surfaceContainerLowest,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+            side: BorderSide(color: colors.outlineVariant),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Delete Category?',
+                  style: HomeBaseTypography.titleMd(color: colors.onSurface),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Remove "$category" from your $kindWord categories?',
+                  style: HomeBaseTypography.bodyMd(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(false),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(true),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: colors.errorContainer,
+                        foregroundColor: colors.onErrorContainer,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const Text('Delete'),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-        ],
+        );
+      },
+    );
+
+    if (confirmed == true && mounted) {
+      widget.viewModel.deleteCategory(isIncome: _isIncome, name: category);
+      final remaining = _isIncome
+          ? widget.viewModel.incomeCategories
+          : widget.viewModel.expenseCategories;
+      if (!remaining.contains(_selectedCategory) && remaining.isNotEmpty) {
+        setState(() => _selectedCategory = remaining.first);
+      }
+    }
+  }
+
+  void _submit() {
+    final title = _titleCtrl.text.trim();
+    final amount = double.tryParse(_amountCtrl.text.trim());
+    if (title.isEmpty || amount == null || amount <= 0) return;
+
+    final editing = widget.editingTx;
+    if (editing != null) {
+      widget.viewModel.updateTransaction(
+        txId: editing.id,
+        title: title,
+        amount: amount,
+        category: _selectedCategory,
+        accountName: _selectedAccount,
+        isIncome: _isIncome,
+      );
+    } else {
+      widget.viewModel.addTransaction(
+        title: title,
+        amount: amount,
+        category: _selectedCategory,
+        accountName: _selectedAccount,
+        isIncome: _isIncome,
+      );
+    }
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final maxHeight = screenHeight > 0 ? screenHeight * 0.85 : 560.0;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final headerTitle = widget.editingTx != null
+        ? 'Edit Transaction'
+        : (widget.expenseOnly ? 'Add Expense' : 'Add Transaction');
+
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (context, _) {
+        final vm = widget.viewModel;
+        final categories = _isIncome
+            ? vm.incomeCategories
+            : vm.expenseCategories;
+        if (!categories.contains(_selectedCategory) && categories.isNotEmpty) {
+          _selectedCategory = categories.first;
+        }
+        final accountNames = vm.accounts.map((a) => a.name).toList();
+        final resolvedAccount = accountNames.contains(_selectedAccount)
+            ? _selectedAccount
+            : (accountNames.isNotEmpty ? accountNames.first : 'Checking');
+
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              AppTokens.gutterMd,
+              8,
+              AppTokens.gutterMd,
+              math.max(AppTokens.gutterMd, bottomInset + 16),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        headerTitle,
+                        style: HomeBaseTypography.titleLg(
+                          color: colors.onSurface,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        Icons.close,
+                        size: 20,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      tooltip: 'Close transaction drawer',
+                    ),
+                  ],
+                ),
+                if (!widget.expenseOnly) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _TxKindToggle(
+                          label: 'Expense',
+                          selected: !_isIncome,
+                          onTap: () => _setKind(false),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _TxKindToggle(
+                          label: 'Income',
+                          selected: _isIncome,
+                          onTap: () => _setKind(true),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Title',
+                            style: HomeBaseTypography.labelSm(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          TextField(
+                            key: const Key('tx-title-input'),
+                            controller: _titleCtrl,
+                            decoration: const InputDecoration(
+                              hintText: 'Merchant or title',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 1,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Amount (${widget.currencySymbol})',
+                            style: HomeBaseTypography.labelSm(
+                              color: colors.onSurfaceVariant,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 4),
+                          TextField(
+                            key: const Key('tx-amount-input'),
+                            controller: _amountCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            style: HomeBaseTypography.monoSm(
+                              color: colors.onSurface,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '450',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Category',
+                      style: HomeBaseTypography.labelSm(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    Text(
+                      'Hold chip to delete',
+                      style: HomeBaseTypography.labelSm(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final cat in categories)
+                      _CategoryChip(
+                        label: cat,
+                        selected: cat == _selectedCategory,
+                        onTap: () => setState(() => _selectedCategory = cat),
+                        onLongPress: () => _confirmDeleteCategory(cat),
+                      ),
+                    Material(
+                      color: colors.surfaceContainerLowest,
+                      shape: StadiumBorder(
+                        side: BorderSide(color: colors.outlineVariant),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const Key('add-category-chip'),
+                        onTap: _openAddCategoryDialog,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.add, size: 16, color: colors.primary),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Add category',
+                                style: HomeBaseTypography.labelMd(
+                                  color: colors.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Account',
+                  style: HomeBaseTypography.labelSm(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                DropdownButtonFormField<String>(
+                  key: ValueKey<String>(resolvedAccount),
+                  initialValue: accountNames.contains(resolvedAccount)
+                      ? resolvedAccount
+                      : null,
+                  dropdownColor: colors.surfaceContainerLowest,
+                  isExpanded: true,
+                  isDense: true,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                  ),
+                  items: [
+                    for (final name in accountNames)
+                      DropdownMenuItem<String>(value: name, child: Text(name)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _selectedAccount = v);
+                    }
+                  },
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _submit,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: colors.primary,
+                        foregroundColor: colors.onPrimary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 10,
+                        ),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const Text('Save'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TxKindToggle extends StatelessWidget {
+  const _TxKindToggle({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final hb = context.hbColors;
+    return AnimatedContainer(
+      duration: AppMotion.resolveDuration(context, AppMotion.micro),
+      curve: AppMotion.emphasizedDecelerate,
+      decoration: BoxDecoration(
+        color: selected ? hb.surfaceVariantTint : colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        border: Border.all(
+          color: selected ? colors.primary : colors.outlineVariant,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            child: Center(
+              child: Text(
+                label,
+                style: HomeBaseTypography.labelMd(
+                  color: selected ? colors.primary : colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryChip extends StatelessWidget {
+  const _CategoryChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return AnimatedContainer(
+      duration: AppMotion.resolveDuration(context, AppMotion.micro),
+      curve: AppMotion.emphasizedDecelerate,
+      decoration: BoxDecoration(
+        color: selected ? colors.primary : colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppTokens.radiusFull),
+        border: Border.all(
+          color: selected ? colors.primary : colors.outlineVariant,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Text(
+              label,
+              style: HomeBaseTypography.labelMd(
+                color: selected ? colors.onPrimary : colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AddCategoryDialog extends StatefulWidget {
+  const _AddCategoryDialog();
+
+  @override
+  State<_AddCategoryDialog> createState() => _AddCategoryDialogState();
+}
+
+class _AddCategoryDialogState extends State<_AddCategoryDialog> {
+  final TextEditingController _nameCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final clean = _nameCtrl.text.trim();
+    if (clean.isEmpty) return;
+    Navigator.of(context).pop(clean);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Dialog(
+      insetPadding: AppTokens.dialogInsetPaddingCompact,
+      backgroundColor: colors.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppTokens.dialogMaxWidthCompact,
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'New Category',
+                    style: HomeBaseTypography.titleMd(color: colors.onSurface),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.close,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  tooltip: 'Close new category',
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Category Name',
+              style: HomeBaseTypography.labelMd(color: colors.onSurface),
+            ),
+            const SizedBox(height: 4),
+            TextField(
+              key: const Key('new-category-name-input'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                hintText: 'e.g., Utilities, Shopping',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _submit,
+                  style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                  child: const Text('Add'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      ),
       ),
     );
   }

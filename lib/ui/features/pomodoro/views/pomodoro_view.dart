@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/pomodoro_models.dart';
 import '../../../core/motion/app_motion.dart';
+import '../../../core/platform/display_wake_lock.dart';
 import '../../../core/theme/app_themes.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/theme/app_typography.dart';
@@ -14,6 +16,7 @@ import '../../../core/widgets/homebase_card.dart';
 import '../../../core/widgets/homebase_switch.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../myday/view_models/myday_view_model.dart';
+import '../../settings/view_models/settings_view_model.dart';
 import '../view_models/pomodoro_view_model.dart';
 
 class PomodoroView extends StatelessWidget {
@@ -21,61 +24,232 @@ class PomodoroView extends StatelessWidget {
     super.key,
     required this.viewModel,
     required this.myDayViewModel,
+    this.settingsViewModel,
     this.entranceEpoch = 0,
   });
 
   final PomodoroViewModel viewModel;
   final MyDayViewModel myDayViewModel;
+  final SettingsViewModel? settingsViewModel;
   final int entranceEpoch;
 
-  Future<void> _pickFocusTask(BuildContext context) async {
+  IconData _focusTargetIcon(PomodoroFocusTargetType type) => switch (type) {
+    PomodoroFocusTargetType.routine => Icons.schedule_outlined,
+    PomodoroFocusTargetType.workout => Icons.fitness_center_outlined,
+    PomodoroFocusTargetType.todo => Icons.task_alt,
+  };
+
+  Future<void> _openFocusPicker(BuildContext context) async {
+    final activeBlocks = myDayViewModel.activeProfile.blocks
+        .where((b) => !b.isCompleted)
+        .toList();
     final activeTodos = myDayViewModel.todos
         .where((t) => !t.isCompleted)
         .toList();
-    if (activeTodos.isEmpty) return;
+    if (activeBlocks.isEmpty && activeTodos.isEmpty) return;
 
-    final chosen = await showHomeBaseBottomSheet<String>(
+    final use24Hour = settingsViewModel?.settings.use24HourClock ?? false;
+    final currentTitle = viewModel.state.linkedTaskTitle;
+
+    await showHomeBaseBottomSheet<void>(
       context: context,
       builder: (sheetContext) {
         final colors = sheetContext.colors;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppTokens.gutterMd,
-            8,
-            AppTokens.gutterMd,
-            AppTokens.gutterMd,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Link Task from MyDay',
-                style: HomeBaseTypography.titleLg(color: colors.onSurface),
-              ),
-              const SizedBox(height: 12),
-              for (final todo in activeTodos)
-                ListTile(
-                  leading: Icon(
-                    Icons.task_alt,
-                    color: colors.primary,
-                    size: 20,
-                  ),
-                  title: Text(
-                    todo.title,
-                    style: HomeBaseTypography.bodyLg(
-                      color: colors.onSurface,
+        final hb = sheetContext.hbColors;
+        final screenHeight = MediaQuery.sizeOf(sheetContext).height;
+        final maxSheetHeight = screenHeight > 0 ? screenHeight * 0.7 : 480.0;
+
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxSheetHeight),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppTokens.gutterMd,
+              8,
+              AppTokens.gutterMd,
+              AppTokens.gutterMd,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Focusing On',
+                            style: HomeBaseTypography.titleMd(
+                              color: colors.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Pick from your routine or to-do list',
+                            style: HomeBaseTypography.bodyMd(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        Icons.close,
+                        size: 20,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      tooltip: 'Close focus target drawer',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (activeBlocks.isNotEmpty) ...[
+                          Text(
+                            'DAILY ROUTINE',
+                            style: HomeBaseTypography.labelSm(
+                              color: colors.onSurfaceVariant,
+                            ).copyWith(letterSpacing: 0.7),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final block in activeBlocks) ...[
+                            Builder(
+                              builder: (context) {
+                                final formattedTime =
+                                    HomeBaseFormatters.formatTimeOfDay(
+                                      block.time,
+                                      use24Hour: use24Hour,
+                                    );
+                                final isWorkout =
+                                    block.title.toLowerCase().contains(
+                                      'workout',
+                                    ) ||
+                                    block.subtitle.toLowerCase().contains(
+                                      'workout',
+                                    );
+                                final targetType = isWorkout
+                                    ? PomodoroFocusTargetType.workout
+                                    : PomodoroFocusTargetType.routine;
+                                final isSelected = currentTitle == block.title;
+
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: _FocusOptionTile(
+                                    icon: _focusTargetIcon(targetType),
+                                    title: block.title,
+                                    subtitle:
+                                        '$formattedTime · ${block.subtitle}',
+                                    badge: '${block.durationMinutes}m',
+                                    selected: isSelected,
+                                    activeBg: hb.surfaceVariantTint.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                    onTap: () {
+                                      viewModel.setFocusTarget(
+                                        title: block.title,
+                                        subtitle:
+                                            'Daily Routine · $formattedTime',
+                                        badge: '${block.durationMinutes}m',
+                                        type: targetType,
+                                      );
+                                      Navigator.of(sheetContext).pop();
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                        if (activeTodos.isNotEmpty) ...[
+                          if (activeBlocks.isNotEmpty)
+                            const SizedBox(height: 6),
+                          Text(
+                            'TO-DO LIST',
+                            style: HomeBaseTypography.labelSm(
+                              color: colors.onSurfaceVariant,
+                            ).copyWith(letterSpacing: 0.7),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final todo in activeTodos) ...[
+                            Builder(
+                              builder: (context) {
+                                final isSelected = currentTitle == todo.title;
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: _FocusOptionTile(
+                                    icon: Icons.task_alt,
+                                    title: todo.title,
+                                    subtitle: 'MyDay To-Do',
+                                    badge: isSelected ? 'Active' : '',
+                                    selected: isSelected,
+                                    activeBg: hb.surfaceVariantTint.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                    onTap: () {
+                                      viewModel.setFocusTarget(
+                                        title: todo.title,
+                                        subtitle: 'MyDay To-Do',
+                                        badge: 'Task',
+                                        type: PomodoroFocusTargetType.todo,
+                                      );
+                                      Navigator.of(sheetContext).pop();
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      ],
                     ),
                   ),
-                  onTap: () => Navigator.of(sheetContext).pop(todo.title),
                 ),
-            ],
+              ],
+            ),
           ),
         );
       },
     );
-    if (chosen != null) {
-      viewModel.setLinkedTask(chosen);
+  }
+
+  Future<void> _openEditTimersDialog(BuildContext context) async {
+    final state = viewModel.state;
+    final updated =
+        await showHomeBaseDialog<({int focus, int shortBreak, int longBreak})>(
+          context: context,
+          builder: (_) => _EditTimersDialog(
+            initialFocus: state.focusMinutes,
+            initialShortBreak: state.shortBreakMinutes,
+            initialLongBreak: state.longBreakMinutes,
+          ),
+        );
+    if (updated != null) {
+      viewModel.updateTimerDurations(
+        focusMinutes: updated.focus,
+        shortBreakMinutes: updated.shortBreak,
+        longBreakMinutes: updated.longBreak,
+      );
+    }
+  }
+
+  Future<void> _openActiveFocusOverlay(BuildContext context) async {
+    viewModel.startTimer();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _ActivePomodoroScreen(viewModel: viewModel),
+      ),
+    );
+    if (viewModel.state.isRunning) {
+      viewModel.pauseTimer();
     }
   }
 
@@ -110,12 +284,12 @@ class PomodoroView extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 3-Mode Segmented Pill Switcher with sliding indicator
+                    // 3-Mode Segmented Pill Switcher
                     HomeBaseStaggeredEntrance(
                       index: 0,
                       epoch: entranceEpoch,
                       child: _SlidingModeSwitcher(
-                        selectedMode: state.mode,
+                        state: state,
                         onSelect: viewModel.selectMode,
                       ),
                     ),
@@ -130,25 +304,23 @@ class PomodoroView extends StatelessWidget {
                         child: Column(
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  'Session ${state.sessionIndex} of ${state.totalSessions}',
-                                  style: HomeBaseTypography.labelMd(
-                                    color: colors.onSurfaceVariant,
+                                Expanded(
+                                  child: Text(
+                                    'Session ${state.sessionIndex} of ${state.totalSessions}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: HomeBaseTypography.labelMd(
+                                      color: colors.onSurfaceVariant,
+                                    ),
                                   ),
                                 ),
-                                StatusBadge(
-                                  label: state.dndEnabled
-                                      ? 'DND On'
-                                      : 'DND Off',
-                                  icon: Icons.do_not_disturb_on_outlined,
-                                  backgroundColor: state.dndEnabled
-                                      ? hb.surfaceVariantTint
-                                      : colors.surfaceContainer,
-                                  foregroundColor: state.dndEnabled
-                                      ? colors.primary
-                                      : colors.onSurfaceVariant,
+                                const SizedBox(width: 8),
+                                _RestartCycleButton(
+                                  key: const Key(
+                                    'pomodoro-restart-cycle-button',
+                                  ),
+                                  onTap: viewModel.restartCycle,
                                 ),
                               ],
                             ),
@@ -201,7 +373,7 @@ class PomodoroView extends StatelessWidget {
                             ),
                             const SizedBox(height: 20),
 
-                            // Controls: Reset, Start/Pause, Skip
+                            // Controls: Reset, Start Focus/Break, Skip
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -217,7 +389,8 @@ class PomodoroView extends StatelessWidget {
                                       maxWidth: 200,
                                     ),
                                     child: FilledButton(
-                                      onPressed: viewModel.toggleStartPause,
+                                      onPressed: () =>
+                                          _openActiveFocusOverlay(context),
                                       style: FilledButton.styleFrom(
                                         backgroundColor: colors.primary,
                                         foregroundColor: colors.onPrimary,
@@ -227,41 +400,25 @@ class PomodoroView extends StatelessWidget {
                                         ),
                                         shape: const StadiumBorder(),
                                       ),
-                                      child: AnimatedSwitcher(
-                                        duration: AppMotion.resolveDuration(
-                                          context,
-                                          AppMotion.micro,
-                                        ),
-                                        switchInCurve:
-                                            AppMotion.emphasizedDecelerate,
-                                        switchOutCurve:
-                                            AppMotion.emphasizedAccelerate,
-                                        child: Row(
-                                          key: ValueKey<bool>(state.isRunning),
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              state.isRunning
-                                                  ? Icons.pause
-                                                  : Icons.play_arrow,
-                                              size: 20,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Flexible(
-                                              child: Text(
-                                                state.isRunning
-                                                    ? 'Pause'
-                                                    : 'Start Focus',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style:
-                                                    HomeBaseTypography.labelLg(
-                                                      color: colors.onPrimary,
-                                                    ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.play_arrow,
+                                            size: 20,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Flexible(
+                                            child: Text(
+                                              state.startButtonLabel,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: HomeBaseTypography.labelLg(
+                                                color: colors.onPrimary,
                                               ),
                                             ),
-                                          ],
-                                        ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ),
@@ -287,15 +444,26 @@ class PomodoroView extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
-                            'FOCUSING ON',
-                            style: HomeBaseTypography.labelMd(
-                              color: colors.onSurfaceVariant,
-                            ).copyWith(letterSpacing: 0.8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'FOCUSING ON',
+                                style: HomeBaseTypography.labelMd(
+                                  color: colors.onSurfaceVariant,
+                                ).copyWith(letterSpacing: 0.8),
+                              ),
+                              Text(
+                                'Tap to switch',
+                                style: HomeBaseTypography.labelSm(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 10),
                           HomeBaseCard(
-                            onTap: () => _pickFocusTask(context),
+                            onTap: () => _openFocusPicker(context),
                             child: Row(
                               children: [
                                 Container(
@@ -308,7 +476,7 @@ class PomodoroView extends StatelessWidget {
                                     ),
                                   ),
                                   child: Icon(
-                                    Icons.task_alt,
+                                    _focusTargetIcon(state.linkedTaskType),
                                     size: 20,
                                     color: colors.primary,
                                   ),
@@ -326,7 +494,7 @@ class PomodoroView extends StatelessWidget {
                                         ),
                                       ),
                                       Text(
-                                        'Linked from MyDay · Deep Work',
+                                        state.linkedTaskSubtitle,
                                         style: HomeBaseTypography.labelSm(
                                           color: colors.onSurfaceVariant,
                                         ),
@@ -335,11 +503,19 @@ class PomodoroView extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  state.completedSessionsLabel,
-                                  style: HomeBaseTypography.monoSm(
-                                    color: colors.primary,
+                                if (state.linkedTaskBadge.isNotEmpty) ...[
+                                  Text(
+                                    state.linkedTaskBadge,
+                                    style: HomeBaseTypography.monoSm(
+                                      color: colors.primary,
+                                    ),
                                   ),
+                                  const SizedBox(width: 4),
+                                ],
+                                Icon(
+                                  Icons.expand_more,
+                                  size: 20,
+                                  color: colors.onSurfaceVariant,
                                 ),
                               ],
                             ),
@@ -349,7 +525,7 @@ class PomodoroView extends StatelessWidget {
                     ),
                     const SizedBox(height: AppTokens.sectionGap),
 
-                    // Focus Mode Toggles
+                    // Focus Mode Preferences (Edit Timers + Completion Chime)
                     HomeBaseStaggeredEntrance(
                       index: 3,
                       epoch: entranceEpoch,
@@ -367,39 +543,76 @@ class PomodoroView extends StatelessWidget {
                             padding: EdgeInsets.zero,
                             child: Column(
                               children: [
-                                Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'Do Not Disturb',
-                                              style: HomeBaseTypography.titleMd(
+                                InkWell(
+                                  key: const Key('edit-timers-button'),
+                                  onTap: () => _openEditTimersDialog(context),
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(AppTokens.radiusLg),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Edit Timers',
+                                                style:
+                                                    HomeBaseTypography.titleMd(
+                                                      color: colors.onSurface,
+                                                    ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                state.timersSummary,
+                                                style:
+                                                    HomeBaseTypography.bodyMd(
+                                                      color: colors
+                                                          .onSurfaceVariant,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: colors.surfaceContainerLow,
+                                            borderRadius: BorderRadius.circular(
+                                              AppTokens.radiusFull,
+                                            ),
+                                            border: Border.all(
+                                              color: colors.outlineVariant,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.tune,
+                                                size: 16,
                                                 color: colors.onSurface,
                                               ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              'Silence notifications during focus',
-                                              style: HomeBaseTypography.bodyMd(
-                                                color: colors.onSurfaceVariant,
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                'Edit',
+                                                style:
+                                                    HomeBaseTypography.labelMd(
+                                                      color: colors.onSurface,
+                                                    ),
                                               ),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      HomeBaseSwitch(
-                                        value: state.dndEnabled,
-                                        onChanged: viewModel.setDnd,
-                                        semanticsLabel:
-                                            'Toggle Do Not Disturb',
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                                 Divider(
@@ -458,20 +671,901 @@ class PomodoroView extends StatelessWidget {
   }
 }
 
+class _ActivePomodoroScreen extends StatefulWidget {
+  const _ActivePomodoroScreen({required this.viewModel});
+
+  final PomodoroViewModel viewModel;
+
+  @override
+  State<_ActivePomodoroScreen> createState() => _ActivePomodoroScreenState();
+}
+
+class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
+  bool _keepScreenOn = false;
+  bool _isResettingRing = false;
+
+  @override
+  void dispose() {
+    DisplayWakeLock.setEnabled(false);
+    super.dispose();
+  }
+
+  void _toggleKeepScreenOn() {
+    final next = !_keepScreenOn;
+    setState(() => _keepScreenOn = next);
+    DisplayWakeLock.setEnabled(next);
+  }
+
+  void _restartSession() {
+    setState(() => _isResettingRing = true);
+    widget.viewModel.restartCurrentSession();
+  }
+
+  Future<void> _handleFinish(BuildContext context) async {
+    final vm = widget.viewModel;
+    vm.pauseTimer();
+    final suggestion = vm.buildFinishSuggestion();
+
+    final action = await showHomeBaseDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        final colors = dialogContext.colors;
+        final hb = dialogContext.hbColors;
+        final suggestionIcon = switch (suggestion.iconKey) {
+          'celebration' => Icons.celebration_outlined,
+          'coffee' => Icons.coffee_outlined,
+          _ => Icons.timer_outlined,
+        };
+
+        return Dialog(
+          backgroundColor: colors.surfaceContainerLowest,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+            side: BorderSide(color: colors.outlineVariant),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: hb.surfaceVariantTint,
+                        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                      ),
+                      child: Icon(
+                        suggestionIcon,
+                        size: 20,
+                        color: colors.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            suggestion.title,
+                            style: HomeBaseTypography.titleMd(
+                              color: colors.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            suggestion.body,
+                            style: HomeBaseTypography.bodyMd(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () =>
+                            Navigator.of(dialogContext).pop('exit'),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: colors.surfaceContainerLow,
+                          side: BorderSide(color: colors.outlineVariant),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: Text(
+                          'Exit',
+                          style: HomeBaseTypography.labelMd(
+                            color: colors.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () =>
+                            Navigator.of(dialogContext).pop('next'),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: Text(
+                          suggestion.nextButtonLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: HomeBaseTypography.labelMd(
+                            color: colors.onPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (suggestion.isCycleComplete) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    key: const Key('pomodoro-finish-restart-cycle-button'),
+                    onPressed: () =>
+                        Navigator.of(dialogContext).pop('restart_cycle'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: colors.surfaceContainerLow,
+                      side: BorderSide(color: colors.outlineVariant),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: const StadiumBorder(),
+                    ),
+                    icon: Icon(
+                      Icons.restart_alt,
+                      size: 18,
+                      color: colors.primary,
+                    ),
+                    label: Text(
+                      'Restart Cycle',
+                      style: HomeBaseTypography.labelMd(color: colors.primary),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (!mounted) return;
+    if (action == 'next') {
+      vm.applySessionTransition(
+        mode: suggestion.nextMode,
+        sessionIndex: suggestion.nextSessionIndex,
+        autoStart: true,
+      );
+    } else if (action == 'restart_cycle') {
+      DisplayWakeLock.setEnabled(false);
+      vm.restartCycle(autoStart: false);
+      if (context.mounted) {
+        Navigator.of(context).pop();
+      }
+    } else if (action == 'exit') {
+      DisplayWakeLock.setEnabled(false);
+      vm.applySessionTransition(
+        mode: suggestion.nextMode,
+        sessionIndex: suggestion.nextSessionIndex,
+        autoStart: false,
+      );
+      if (context.mounted) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final hb = context.hbColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          DisplayWakeLock.setEnabled(false);
+          if (widget.viewModel.state.isRunning) {
+            widget.viewModel.pauseTimer();
+          }
+        }
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: iconBrightness,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarIconBrightness: iconBrightness,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemNavigationBarContrastEnforced: false,
+        ),
+        child: Scaffold(
+          backgroundColor: colors.surface,
+          body: SafeArea(
+            child: ListenableBuilder(
+              listenable: widget.viewModel,
+              builder: (context, _) {
+                final state = widget.viewModel.state;
+                final pauseLabel = state.remainingSeconds == 0
+                    ? 'Restart'
+                    : (state.isRunning
+                          ? 'Pause'
+                          : (state.remainingSeconds == state.totalSeconds
+                                ? 'Start'
+                                : 'Resume'));
+                final dialCaption = state.hasCompletedSession
+                    ? 'Session complete'
+                    : (state.isRunning
+                          ? 'Remaining'
+                          : (state.remainingSeconds == state.totalSeconds
+                                ? 'Ready'
+                                : 'Paused'));
+                final ringDuration = _isResettingRing || !state.isRunning
+                    ? AppMotion.resolveDuration(
+                        context,
+                        AppMotion.progressFill,
+                      )
+                    : Duration.zero;
+                final ringCurve = AppMotion.emphasizedDecelerate;
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 10,
+                              runSpacing: 4,
+                              children: [
+                                StatusBadge(
+                                  label: state.labelForMode(state.mode),
+                                ),
+                                Text(
+                                  'Session ${state.sessionIndex} of ${state.totalSessions}',
+                                  style: HomeBaseTypography.bodyMd(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Material(
+                            color: colors.surfaceContainerLowest,
+                            shape: CircleBorder(
+                              side: BorderSide(color: colors.outlineVariant),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () {
+                                DisplayWakeLock.setEnabled(false);
+                                widget.viewModel.pauseTimer();
+                                Navigator.of(context).pop();
+                              },
+                              child: SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: Tooltip(
+                                  message: 'Minimize focus timer',
+                                  child: Center(
+                                    child: Icon(
+                                      Icons.close,
+                                      size: 20,
+                                      color: colors.onSurface,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 16,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                state.linkedTaskTitle,
+                                style: HomeBaseTypography.headlineLg(
+                                  color: colors.onSurface,
+                                ).copyWith(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                state.linkedTaskSubtitle,
+                                style: HomeBaseTypography.bodyMd(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 36),
+                              SizedBox(
+                                width: 240,
+                                height: 240,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    TweenAnimationBuilder<double>(
+                                      tween: Tween<double>(end: state.progress),
+                                      duration: ringDuration,
+                                      curve: ringCurve,
+                                      onEnd: () {
+                                        if (_isResettingRing && mounted) {
+                                          setState(
+                                            () => _isResettingRing = false,
+                                          );
+                                        }
+                                      },
+                                      builder: (context, animatedProgress, _) {
+                                        return CustomPaint(
+                                          size: const Size(240, 240),
+                                          painter: _TimerRingPainter(
+                                            progress: animatedProgress,
+                                            trackColor: colors.outlineVariant
+                                                .withValues(alpha: 0.45),
+                                            progressColor: colors.primary,
+                                            strokeWidth: 12,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          HomeBaseFormatters.formatMmSs(
+                                            state.remainingSeconds,
+                                          ),
+                                          style: HomeBaseTypography.monoLg(
+                                            color: colors.onSurface,
+                                          ).copyWith(
+                                            fontSize: 40,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          dialCaption,
+                                          style: HomeBaseTypography.bodyMd(
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 28),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 10,
+                                runSpacing: 10,
+                                children: [
+                                  _OverlayTogglePill(
+                                    key: const Key('pomodoro-wakelock-button'),
+                                    active: _keepScreenOn,
+                                    icon: _keepScreenOn
+                                        ? Icons.light_mode
+                                        : Icons.screen_lock_portrait,
+                                    label: _keepScreenOn
+                                        ? 'Screen Kept On'
+                                        : 'Keep Screen On',
+                                    activeBg: hb.surfaceVariantTint,
+                                    onTap: _toggleKeepScreenOn,
+                                  ),
+                                  _OverlayTogglePill(
+                                    key: const Key('pomodoro-dnd-button'),
+                                    active: state.dndEnabled,
+                                    icon: state.dndEnabled
+                                        ? Icons.do_not_disturb_on
+                                        : Icons.do_not_disturb_off,
+                                    label: state.dndEnabled
+                                        ? 'DND On'
+                                        : 'DND Off',
+                                    activeBg: hb.surfaceVariantTint,
+                                    onTap: () => widget.viewModel.setDnd(
+                                      !state.dndEnabled,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                      child: Row(
+                        children: [
+                          Material(
+                            color: colors.surfaceContainerLowest,
+                            shape: CircleBorder(
+                              side: BorderSide(color: colors.outlineVariant),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              key: const Key('pomodoro-overlay-restart-button'),
+                              customBorder: const CircleBorder(),
+                              onTap: _restartSession,
+                              child: SizedBox(
+                                width: 52,
+                                height: 52,
+                                child: Tooltip(
+                                  message: 'Restart session',
+                                  child: Center(
+                                    child: Icon(
+                                      Icons.replay,
+                                      size: 22,
+                                      color: colors.onSurface,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: widget.viewModel.toggleStartPause,
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: colors.surfaceContainerLowest,
+                                side: BorderSide(color: colors.outlineVariant),
+                                minimumSize: const Size(0, 52),
+                                shape: const StadiumBorder(),
+                              ),
+                              child: AnimatedSwitcher(
+                                duration: AppMotion.resolveDuration(
+                                  context,
+                                  AppMotion.micro,
+                                ),
+                                child: Text(
+                                  pauseLabel,
+                                  key: ValueKey<String>(pauseLabel),
+                                  style: HomeBaseTypography.labelLg(
+                                    color: colors.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: () => _handleFinish(context),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 52),
+                                shape: const StadiumBorder(),
+                              ),
+                              child: Text(
+                                'Finish',
+                                style: HomeBaseTypography.labelLg(
+                                  color: colors.onPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OverlayTogglePill extends StatelessWidget {
+  const _OverlayTogglePill({
+    super.key,
+    required this.active,
+    required this.icon,
+    required this.label,
+    required this.activeBg,
+    required this.onTap,
+  });
+
+  final bool active;
+  final IconData icon;
+  final String label;
+  final Color activeBg;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Semantics(
+      button: true,
+      toggled: active,
+      label: label,
+      child: Material(
+        color: active ? activeBg : colors.surfaceContainerLowest,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: active ? colors.primary : colors.outlineVariant,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 17,
+                  color: active ? colors.primary : colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  label,
+                  style: HomeBaseTypography.labelMd(
+                    color: active ? colors.primary : colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FocusOptionTile extends StatelessWidget {
+  const _FocusOptionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.badge,
+    required this.selected,
+    required this.activeBg,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String badge;
+  final bool selected;
+  final Color activeBg;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: selected ? activeBg : colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        side: BorderSide(
+          color: selected ? colors.primary : colors.outlineVariant,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: colors.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: HomeBaseTypography.titleMd(
+                        color: colors.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: HomeBaseTypography.labelSm(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (badge.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(
+                  badge,
+                  style: HomeBaseTypography.monoSm(
+                    color: selected ? colors.primary : colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EditTimersDialog extends StatefulWidget {
+  const _EditTimersDialog({
+    required this.initialFocus,
+    required this.initialShortBreak,
+    required this.initialLongBreak,
+  });
+
+  final int initialFocus;
+  final int initialShortBreak;
+  final int initialLongBreak;
+
+  @override
+  State<_EditTimersDialog> createState() => _EditTimersDialogState();
+}
+
+class _EditTimersDialogState extends State<_EditTimersDialog> {
+  late final TextEditingController _focusCtrl;
+  late final TextEditingController _shortCtrl;
+  late final TextEditingController _longCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusCtrl = TextEditingController(text: widget.initialFocus.toString());
+    _shortCtrl = TextEditingController(
+      text: widget.initialShortBreak.toString(),
+    );
+    _longCtrl = TextEditingController(text: widget.initialLongBreak.toString());
+  }
+
+  @override
+  void dispose() {
+    _focusCtrl.dispose();
+    _shortCtrl.dispose();
+    _longCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final focus = int.tryParse(_focusCtrl.text.trim()) ?? widget.initialFocus;
+    final shortB =
+        int.tryParse(_shortCtrl.text.trim()) ?? widget.initialShortBreak;
+    final longB =
+        int.tryParse(_longCtrl.text.trim()) ?? widget.initialLongBreak;
+    Navigator.of(context).pop((
+      focus: focus.clamp(1, 120),
+      shortBreak: shortB.clamp(1, 60),
+      longBreak: longB.clamp(1, 90),
+    ));
+  }
+
+  Widget _minuteFieldRow(
+    String label,
+    TextEditingController controller,
+    Key fieldKey,
+  ) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: HomeBaseTypography.titleMd(color: colors.onSurface),
+            ),
+          ),
+          SizedBox(
+            width: 72,
+            child: TextField(
+              key: fieldKey,
+              controller: controller,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.right,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(3),
+              ],
+              style: HomeBaseTypography.monoSm(color: colors.onSurface),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: colors.surfaceContainerLowest,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                  borderSide: BorderSide(color: colors.outlineVariant),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'min',
+            style: HomeBaseTypography.labelSm(color: colors.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Dialog(
+      insetPadding: AppTokens.dialogInsetPaddingMedium,
+      backgroundColor: colors.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppTokens.dialogMaxWidthMedium,
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Edit Timers',
+                        style: HomeBaseTypography.titleMd(
+                          color: colors.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Set durations in minutes',
+                        style: HomeBaseTypography.bodyMd(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.close,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  tooltip: 'Close edit timers',
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _minuteFieldRow(
+              'Focus',
+              _focusCtrl,
+              const Key('edit-focus-minutes-input'),
+            ),
+            const SizedBox(height: 10),
+            _minuteFieldRow(
+              'Short Break',
+              _shortCtrl,
+              const Key('edit-short-minutes-input'),
+            ),
+            const SizedBox(height: 10),
+            _minuteFieldRow(
+              'Long Break',
+              _longCtrl,
+              const Key('edit-long-minutes-input'),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: colors.surfaceContainerLow,
+                      side: BorderSide(color: colors.outlineVariant),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: Text(
+                      'Cancel',
+                      style: HomeBaseTypography.labelMd(
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _submit,
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: Text(
+                      'Save',
+                      style: HomeBaseTypography.labelMd(
+                        color: colors.onPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      ),
+      ),
+    );
+  }
+}
+
 class _SlidingModeSwitcher extends StatelessWidget {
   const _SlidingModeSwitcher({
-    required this.selectedMode,
+    required this.state,
     required this.onSelect,
   });
 
-  final PomodoroMode selectedMode;
+  final PomodoroState state;
   final ValueChanged<PomodoroMode> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     const modes = PomodoroMode.values;
-    final selectedIndex = modes.indexOf(selectedMode);
+    final selectedIndex = modes.indexOf(state.mode);
     final duration = AppMotion.resolveDuration(context, AppMotion.modeSlide);
 
     return Container(
@@ -524,12 +1618,12 @@ class _SlidingModeSwitcher extends StatelessWidget {
                                   AppMotion.micro,
                                 ),
                                 style: HomeBaseTypography.labelMd(
-                                  color: mode == selectedMode
+                                  color: mode == state.mode
                                       ? colors.onSurface
                                       : colors.onSurfaceVariant,
                                 ),
                                 child: Text(
-                                  mode.label,
+                                  state.labelForMode(mode),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -544,6 +1638,48 @@ class _SlidingModeSwitcher extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _RestartCycleButton extends StatelessWidget {
+  const _RestartCycleButton({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Tooltip(
+      message: 'Restart 4-session cycle',
+      child: Material(
+        color: colors.surfaceContainerLow,
+        shape: StadiumBorder(side: BorderSide(color: colors.outlineVariant)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.restart_alt,
+                  size: 14,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Restart Cycle',
+                  style: HomeBaseTypography.labelSm(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -588,21 +1724,23 @@ class _TimerRingPainter extends CustomPainter {
     required this.progress,
     required this.trackColor,
     required this.progressColor,
+    this.strokeWidth = 10,
   });
 
   final double progress;
   final Color trackColor;
   final Color progressColor;
+  final double strokeWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final radius = (math.min(size.width, size.height) - 10) / 2;
+    final radius = (math.min(size.width, size.height) - strokeWidth) / 2;
 
     final trackPaint = Paint()
       ..color = trackColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 10;
+      ..strokeWidth = strokeWidth;
 
     canvas.drawCircle(center, radius, trackPaint);
 
@@ -612,7 +1750,7 @@ class _TimerRingPainter extends CustomPainter {
     final arcPaint = Paint()
       ..color = progressColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 10
+      ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
 
     const startAngle = -math.pi / 2;
@@ -630,6 +1768,7 @@ class _TimerRingPainter extends CustomPainter {
   bool shouldRepaint(covariant _TimerRingPainter oldDelegate) {
     return oldDelegate.progress != progress ||
         oldDelegate.trackColor != trackColor ||
-        oldDelegate.progressColor != progressColor;
+        oldDelegate.progressColor != progressColor ||
+        oldDelegate.strokeWidth != strokeWidth;
   }
 }

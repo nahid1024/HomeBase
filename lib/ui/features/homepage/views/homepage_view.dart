@@ -75,7 +75,7 @@ class _HomepageViewState extends State<HomepageView> {
 
     return Column(
       children: [
-        const HomeBaseAppBar(title: 'HomeBase'),
+        const HomeBaseAppBar(title: 'HomeBase', showLogo: true),
         Expanded(
           child: ListenableBuilder(
             listenable: merged,
@@ -239,7 +239,10 @@ class _HomepageViewState extends State<HomepageView> {
                                     title: nextBlock.title,
                                     subtitle:
                                         'Day Planner · ${nextBlock.durationMinutes}m focus block',
-                                    timeText: nextBlock.time,
+                                    timeText: HomeBaseFormatters.formatTimeOfDay(
+                                      nextBlock.time,
+                                      use24Hour: settings.use24HourClock,
+                                    ),
                                     timeColor: colors.primary,
                                   ),
                                 if (nextBlock != null && nextEvent != null) ...[

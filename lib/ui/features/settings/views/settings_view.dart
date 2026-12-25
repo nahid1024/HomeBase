@@ -73,6 +73,7 @@ class SettingsView extends StatelessWidget {
 
   Future<void> _pickCurrency(BuildContext context) async {
     const options = [
+      ('BDT', '৳'),
       ('USD', r'$'),
       ('EUR', '€'),
       ('GBP', '£'),

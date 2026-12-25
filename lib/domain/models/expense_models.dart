@@ -37,6 +37,10 @@ class Budget {
 
   double get remaining => (limit - spent).clamp(0, double.infinity);
 
+  double get signedRemaining => limit - spent;
+
+  bool get isOverBudget => spent > limit;
+
   double get progress => limit <= 0 ? 0 : (spent / limit).clamp(0.0, 1.0);
 
   Budget copyWith({
@@ -46,6 +50,7 @@ class Budget {
     double? limit,
     double? spent,
     String? categoryFilter,
+    bool clearCategoryFilter = false,
   }) {
     return Budget(
       id: id ?? this.id,
@@ -53,12 +58,14 @@ class Budget {
       subtitle: subtitle ?? this.subtitle,
       limit: limit ?? this.limit,
       spent: spent ?? this.spent,
-      categoryFilter: categoryFilter ?? this.categoryFilter,
+      categoryFilter: clearCategoryFilter
+          ? null
+          : (categoryFilter ?? this.categoryFilter),
     );
   }
 }
 
-enum TransactionType { expense, income, subscription }
+enum TransactionType { expense, income, transfer }
 
 @immutable
 class ExpenseTransaction {
@@ -67,6 +74,7 @@ class ExpenseTransaction {
     required this.title,
     required this.category,
     required this.accountName,
+    this.toAccountName,
     required this.amount,
     required this.type,
     required this.iconKey,
@@ -76,7 +84,33 @@ class ExpenseTransaction {
   final String title;
   final String category;
   final String accountName;
+  final String? toAccountName;
   final double amount;
   final TransactionType type;
   final String iconKey;
+
+  ExpenseTransaction copyWith({
+    String? id,
+    String? title,
+    String? category,
+    String? accountName,
+    String? toAccountName,
+    bool clearToAccountName = false,
+    double? amount,
+    TransactionType? type,
+    String? iconKey,
+  }) {
+    return ExpenseTransaction(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      category: category ?? this.category,
+      accountName: accountName ?? this.accountName,
+      toAccountName: clearToAccountName
+          ? null
+          : (toAccountName ?? this.toAccountName),
+      amount: amount ?? this.amount,
+      type: type ?? this.type,
+      iconKey: iconKey ?? this.iconKey,
+    );
+  }
 }

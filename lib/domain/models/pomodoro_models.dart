@@ -1,22 +1,26 @@
 import 'package:flutter/foundation.dart';
 
 enum PomodoroMode {
-  focus(label: 'Focus 25m', minutes: 25),
-  shortBreak(label: 'Short 5m', minutes: 5),
-  longBreak(label: 'Long 15m', minutes: 15);
+  focus,
+  shortBreak,
+  longBreak;
 
-  const PomodoroMode({required this.label, required this.minutes});
-
-  final String label;
-  final int minutes;
-
-  int get totalSeconds => minutes * 60;
+  String labelForMinutes(int minutes) => switch (this) {
+    PomodoroMode.focus => 'Focus ${minutes}m',
+    PomodoroMode.shortBreak => 'Short ${minutes}m',
+    PomodoroMode.longBreak => 'Long ${minutes}m',
+  };
 }
+
+enum PomodoroFocusTargetType { todo, routine, workout }
 
 @immutable
 class PomodoroState {
   const PomodoroState({
     this.mode = PomodoroMode.focus,
+    this.focusMinutes = 25,
+    this.shortBreakMinutes = 5,
+    this.longBreakMinutes = 15,
     this.remainingSeconds = 25 * 60,
     this.isRunning = false,
     this.hasCompletedSession = false,
@@ -25,10 +29,15 @@ class PomodoroState {
     this.dndEnabled = true,
     this.chimeEnabled = true,
     this.linkedTaskTitle = 'Finalize Flutter Drift schema',
-    this.completedSessionsLabel = '2/4',
+    this.linkedTaskSubtitle = 'To-Do List · Deep Work',
+    this.linkedTaskBadge = '2/4',
+    this.linkedTaskType = PomodoroFocusTargetType.todo,
   });
 
   final PomodoroMode mode;
+  final int focusMinutes;
+  final int shortBreakMinutes;
+  final int longBreakMinutes;
   final int remainingSeconds;
   final bool isRunning;
   final bool hasCompletedSession;
@@ -37,24 +46,53 @@ class PomodoroState {
   final bool dndEnabled;
   final bool chimeEnabled;
   final String linkedTaskTitle;
-  final String completedSessionsLabel;
+  final String linkedTaskSubtitle;
+  final String linkedTaskBadge;
+  final PomodoroFocusTargetType linkedTaskType;
 
-  int get totalSeconds => mode.totalSeconds;
+  int minutesForMode(PomodoroMode targetMode) => switch (targetMode) {
+    PomodoroMode.focus => focusMinutes,
+    PomodoroMode.shortBreak => shortBreakMinutes,
+    PomodoroMode.longBreak => longBreakMinutes,
+  };
+
+  String labelForMode(PomodoroMode targetMode) =>
+      targetMode.labelForMinutes(minutesForMode(targetMode));
+
+  int get totalSeconds => minutesForMode(mode) * 60;
+
+  String get timersSummary =>
+      '${focusMinutes}m focus · ${shortBreakMinutes}m short · ${longBreakMinutes}m long';
+
+  String get completedSessionsLabel => linkedTaskBadge;
 
   double get progress {
     if (totalSeconds <= 0) return 0;
     return (1 - remainingSeconds / totalSeconds).clamp(0.0, 1.0);
   }
 
+  String get startButtonLabel {
+    if (isRunning) return 'Pause';
+    if (remainingSeconds > 0 && remainingSeconds < totalSeconds) {
+      return 'Resume';
+    }
+    return mode == PomodoroMode.focus ? 'Start Focus' : 'Start Break';
+  }
+
   String get stateText {
     if (hasCompletedSession) return 'Session complete';
     if (isRunning) return 'Focusing...';
-    if (remainingSeconds == totalSeconds) return 'Ready to focus';
+    if (remainingSeconds == totalSeconds) {
+      return mode == PomodoroMode.focus ? 'Ready to focus' : 'Ready for break';
+    }
     return 'Paused';
   }
 
   PomodoroState copyWith({
     PomodoroMode? mode,
+    int? focusMinutes,
+    int? shortBreakMinutes,
+    int? longBreakMinutes,
     int? remainingSeconds,
     bool? isRunning,
     bool? hasCompletedSession,
@@ -63,10 +101,15 @@ class PomodoroState {
     bool? dndEnabled,
     bool? chimeEnabled,
     String? linkedTaskTitle,
-    String? completedSessionsLabel,
+    String? linkedTaskSubtitle,
+    String? linkedTaskBadge,
+    PomodoroFocusTargetType? linkedTaskType,
   }) {
     return PomodoroState(
       mode: mode ?? this.mode,
+      focusMinutes: focusMinutes ?? this.focusMinutes,
+      shortBreakMinutes: shortBreakMinutes ?? this.shortBreakMinutes,
+      longBreakMinutes: longBreakMinutes ?? this.longBreakMinutes,
       remainingSeconds: remainingSeconds ?? this.remainingSeconds,
       isRunning: isRunning ?? this.isRunning,
       hasCompletedSession: hasCompletedSession ?? this.hasCompletedSession,
@@ -75,8 +118,9 @@ class PomodoroState {
       dndEnabled: dndEnabled ?? this.dndEnabled,
       chimeEnabled: chimeEnabled ?? this.chimeEnabled,
       linkedTaskTitle: linkedTaskTitle ?? this.linkedTaskTitle,
-      completedSessionsLabel:
-          completedSessionsLabel ?? this.completedSessionsLabel,
+      linkedTaskSubtitle: linkedTaskSubtitle ?? this.linkedTaskSubtitle,
+      linkedTaskBadge: linkedTaskBadge ?? this.linkedTaskBadge,
+      linkedTaskType: linkedTaskType ?? this.linkedTaskType,
     );
   }
 }

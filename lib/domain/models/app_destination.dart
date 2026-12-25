@@ -29,7 +29,7 @@ enum AppDestination {
   ),
   settings(
     appBarTitle: 'Settings',
-    drawerLabel: 'Settings & Themes',
+    drawerLabel: 'Settings',
     icon: Icons.settings_outlined,
   );
 

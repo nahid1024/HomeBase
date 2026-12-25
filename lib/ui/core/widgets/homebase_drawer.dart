@@ -7,6 +7,7 @@ import '../motion/app_motion.dart';
 import '../theme/app_themes.dart';
 import '../theme/app_tokens.dart';
 import '../theme/app_typography.dart';
+import 'homebase_logo.dart';
 
 /// Left slide-out navigation drawer matching components/drawer.html.
 class HomeBaseDrawer extends StatelessWidget {
@@ -48,6 +49,8 @@ class HomeBaseDrawer extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
+                    const HomeBaseLogo(size: 34),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

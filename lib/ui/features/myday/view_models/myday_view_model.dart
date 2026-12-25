@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/repositories/homebase_seed_data.dart';
 import '../../../../domain/models/routine_models.dart';
@@ -83,7 +83,7 @@ class MyDayViewModel extends ChangeNotifier {
       blocks: [
         RoutineBlock(
           id: 'blk-${DateTime.now().microsecondsSinceEpoch}',
-          time: '09:00 AM',
+          time: const TimeOfDay(hour: 9, minute: 0),
           title: 'Morning Kickoff',
           subtitle: '30m · Up Next',
           durationMinutes: 30,
@@ -97,43 +97,80 @@ class MyDayViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool renameProfile({required String id, required String name}) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return false;
+    final idx = _profiles.indexWhere((p) => p.id == id);
+    if (idx == -1) return false;
+    final duplicate = _profiles.any(
+      (p) => p.id != id && p.name.toLowerCase() == trimmed.toLowerCase(),
+    );
+    if (duplicate) return false;
+
+    final next = [..._profiles];
+    next[idx] = next[idx].copyWith(name: trimmed);
+    _profiles = next;
+    notifyListeners();
+    return true;
+  }
+
+  bool deleteProfile(String id) {
+    if (_profiles.length <= 1) return false;
+    final idx = _profiles.indexWhere((p) => p.id == id);
+    if (idx == -1) return false;
+
+    final next = [..._profiles]..removeAt(idx);
+    _profiles = next;
+    if (idx == _activeProfileIndex) {
+      _activeProfileIndex = idx.clamp(0, _profiles.length - 1);
+      _isPaused = false;
+    } else if (idx < _activeProfileIndex) {
+      _activeProfileIndex -= 1;
+    }
+    notifyListeners();
+    return true;
+  }
+
   void togglePause() {
     _isPaused = !_isPaused;
     notifyListeners();
   }
 
-  void addRoutineBlock({required String time, required String title}) {
+  void addRoutineBlock({required TimeOfDay time, required String title}) {
     final cleanTitle = title.trim();
     if (cleanTitle.isEmpty) return;
-    final cleanTime = time.trim().isEmpty ? '07:00 PM' : time.trim();
     final block = RoutineBlock(
       id: 'blk-${DateTime.now().microsecondsSinceEpoch}',
-      time: cleanTime,
+      time: time,
       title: cleanTitle,
       subtitle: '30m · Daily recurring',
       durationMinutes: 30,
     );
-    final updated = activeProfile.copyWith(
-      blocks: [...activeProfile.blocks, block],
-    );
+    final blocks = [...activeProfile.blocks, block]
+      ..sort(
+        (a, b) => a.minutesSinceMidnight.compareTo(b.minutesSinceMidnight),
+      );
+    final updated = activeProfile.copyWith(blocks: blocks);
     _replaceActiveProfile(updated);
   }
 
   void updateRoutineBlock({
     required String id,
-    required String time,
+    required TimeOfDay time,
     required String title,
   }) {
     final cleanTitle = title.trim();
     if (cleanTitle.isEmpty) return;
-    final cleanTime = time.trim();
     final blocks = activeProfile.blocks.map((b) {
       if (b.id != id) return b;
       return b.copyWith(
-        time: cleanTime.isEmpty ? b.time : cleanTime,
+        time: time,
         title: cleanTitle,
       );
-    }).toList();
+    }).toList()
+      ..sort(
+        (a, b) => a.minutesSinceMidnight.compareTo(b.minutesSinceMidnight),
+      );
     _replaceActiveProfile(activeProfile.copyWith(blocks: blocks));
   }
 
@@ -164,12 +201,20 @@ class MyDayViewModel extends ChangeNotifier {
     _replaceActiveProfile(activeProfile.copyWith(blocks: blocks));
   }
 
-  void addTodo(String title) {
+  void insertRoutineBlockAt(int index, RoutineBlock block) {
+    final blocks = [...activeProfile.blocks];
+    final safeIndex = index.clamp(0, blocks.length);
+    blocks.insert(safeIndex, block);
+    _replaceActiveProfile(activeProfile.copyWith(blocks: blocks));
+  }
+
+  void addTodo(String title, {DateTime? reminder}) {
     final trimmed = title.trim();
     if (trimmed.isEmpty) return;
     final item = TodoItem(
       id: 'todo-${DateTime.now().microsecondsSinceEpoch}',
       title: trimmed,
+      reminder: reminder,
     );
     _todos = [item, ..._todos];
     notifyListeners();
@@ -191,8 +236,37 @@ class MyDayViewModel extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
+  void updateTodo({required String id, required String title}) {
+    final cleanTitle = title.trim();
+    if (cleanTitle.isEmpty) return;
+    _todos = _todos
+        .map((t) => t.id == id ? t.copyWith(title: cleanTitle) : t)
+        .toList();
+    notifyListeners();
+  }
+
+  void setTodoReminder(String id, DateTime? reminder) {
+    bool changed = false;
+    _todos = _todos.map((t) {
+      if (t.id != id || t.reminder == reminder) return t;
+      changed = true;
+      return reminder == null
+          ? t.copyWith(clearReminder: true)
+          : t.copyWith(reminder: reminder);
+    }).toList();
+    if (changed) notifyListeners();
+  }
+
   void deleteTodo(String id) {
     _todos = _todos.where((t) => t.id != id).toList();
+    notifyListeners();
+  }
+
+  void insertTodoAt(int index, TodoItem item) {
+    final next = [..._todos];
+    final safeIndex = index.clamp(0, next.length);
+    next.insert(safeIndex, item);
+    _todos = next;
     notifyListeners();
   }
 

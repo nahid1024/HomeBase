@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 
 @immutable
 class RoutineBlock {
@@ -13,16 +13,18 @@ class RoutineBlock {
   });
 
   final String id;
-  final String time;
+  final TimeOfDay time;
   final String title;
   final String subtitle;
   final int durationMinutes;
   final bool isCompleted;
   final bool isUpNext;
 
+  int get minutesSinceMidnight => time.hour * 60 + time.minute;
+
   RoutineBlock copyWith({
     String? id,
-    String? time,
+    TimeOfDay? time,
     String? title,
     String? subtitle,
     int? durationMinutes,
@@ -89,17 +91,26 @@ class TodoItem {
     required this.id,
     required this.title,
     this.isCompleted = false,
+    this.reminder,
   });
 
   final String id;
   final String title;
   final bool isCompleted;
+  final DateTime? reminder;
 
-  TodoItem copyWith({String? id, String? title, bool? isCompleted}) {
+  TodoItem copyWith({
+    String? id,
+    String? title,
+    bool? isCompleted,
+    DateTime? reminder,
+    bool clearReminder = false,
+  }) {
     return TodoItem(
       id: id ?? this.id,
       title: title ?? this.title,
       isCompleted: isCompleted ?? this.isCompleted,
+      reminder: clearReminder ? null : (reminder ?? this.reminder),
     );
   }
 }

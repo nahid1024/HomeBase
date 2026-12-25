@@ -65,10 +65,14 @@ class HomeBasePageScaffold extends StatelessWidget {
         settingsViewModel: settingsViewModel,
         onNavigate: (target) => onNavigate(target, from: destination),
       ),
-      AppDestination.myDay => MyDayView(viewModel: myDayViewModel),
+      AppDestination.myDay => MyDayView(
+        viewModel: myDayViewModel,
+        settingsViewModel: settingsViewModel,
+      ),
       AppDestination.pomodoro => PomodoroView(
         viewModel: pomodoroViewModel,
         myDayViewModel: myDayViewModel,
+        settingsViewModel: settingsViewModel,
       ),
       AppDestination.expenses => ExpenseTrackerView(
         viewModel: expenseViewModel,

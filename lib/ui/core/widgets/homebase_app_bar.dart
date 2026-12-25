@@ -3,13 +3,20 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_themes.dart';
 import '../theme/app_tokens.dart';
 import '../theme/app_typography.dart';
+import 'homebase_logo.dart';
 
 /// Sticky top header bar matching HomeBase HTML shell.
 class HomeBaseAppBar extends StatelessWidget {
-  const HomeBaseAppBar({super.key, required this.title, this.trailing});
+  const HomeBaseAppBar({
+    super.key,
+    required this.title,
+    this.trailing,
+    this.showLogo = false,
+  });
 
   final String title;
   final Widget? trailing;
+  final bool showLogo;
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +72,10 @@ class HomeBaseAppBar extends StatelessWidget {
                   },
                 ),
                 const SizedBox(width: 12),
+                if (showLogo) ...[
+                  const HomeBaseLogo(size: 26),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   child: Text(
                     title,
