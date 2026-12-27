@@ -73,44 +73,58 @@ class ExpenseTransaction {
     required this.id,
     required this.title,
     required this.category,
+    this.accountId,
     required this.accountName,
+    this.toAccountId,
     this.toAccountName,
     required this.amount,
     required this.type,
     required this.iconKey,
+    required this.createdAt,
   });
 
   final String id;
   final String title;
   final String category;
+  final String? accountId;
   final String accountName;
+  final String? toAccountId;
   final String? toAccountName;
   final double amount;
   final TransactionType type;
   final String iconKey;
+  final DateTime createdAt;
 
   ExpenseTransaction copyWith({
     String? id,
     String? title,
     String? category,
+    String? accountId,
+    bool clearAccountId = false,
     String? accountName,
+    String? toAccountId,
+    bool clearToAccountId = false,
     String? toAccountName,
     bool clearToAccountName = false,
     double? amount,
     TransactionType? type,
     String? iconKey,
+    DateTime? createdAt,
   }) {
     return ExpenseTransaction(
       id: id ?? this.id,
       title: title ?? this.title,
       category: category ?? this.category,
+      accountId: clearAccountId ? null : (accountId ?? this.accountId),
       accountName: accountName ?? this.accountName,
+      toAccountId: clearToAccountId ? null : (toAccountId ?? this.toAccountId),
       toAccountName: clearToAccountName
           ? null
           : (toAccountName ?? this.toAccountName),
       amount: amount ?? this.amount,
       type: type ?? this.type,
       iconKey: iconKey ?? this.iconKey,
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 }

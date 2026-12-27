@@ -33,10 +33,16 @@ class ExpenseTrackerView extends StatefulWidget {
 class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
   Future<void> _openAddAccountDialog() async {
     final currencyCode = widget.settingsViewModel.settings.currencyCode;
+    final existingNames = widget.viewModel.accounts
+        .map((a) => a.name.toLowerCase())
+        .toSet();
     final created =
         await showHomeBaseDialog<({String name, double balance})>(
           context: context,
-          builder: (_) => _AddAccountDialog(currencyCode: currencyCode),
+          builder: (_) => _AddAccountDialog(
+            currencyCode: currencyCode,
+            existingAccountNames: existingNames,
+          ),
         );
     if (created != null && mounted) {
       widget.viewModel.addAccount(
@@ -139,6 +145,44 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
     bool expenseOnly = false,
     String? initialCategory,
   }) async {
+    if (editingTx == null && widget.viewModel.accounts.isEmpty) {
+      final addNow = await showHomeBaseDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          final colors = dialogContext.colors;
+          return AlertDialog(
+            backgroundColor: colors.surfaceContainerLowest,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+              side: BorderSide(color: colors.outlineVariant),
+            ),
+            title: Text(
+              'Add an Account First',
+              style: HomeBaseTypography.titleLg(color: colors.onSurface),
+            ),
+            content: Text(
+              'Create at least one account (such as Cash or Checking) before logging transactions.',
+              style: HomeBaseTypography.bodyMd(color: colors.onSurfaceVariant),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Add Account'),
+              ),
+            ],
+          );
+        },
+      );
+      if (addNow == true && mounted) {
+        await _openAddAccountDialog();
+      }
+      return;
+    }
+
     await showHomeBaseBottomSheet<void>(
       context: context,
       builder: (_) => _TransactionSheet(
@@ -346,7 +390,27 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                               ],
                             ),
                             const SizedBox(height: 12),
-                            GridView.builder(
+                            if (vm.accounts.isEmpty)
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceContainerLow,
+                                  borderRadius: BorderRadius.circular(
+                                    AppTokens.radiusMd,
+                                  ),
+                                  border: Border.all(
+                                    color: colors.outlineVariant,
+                                  ),
+                                ),
+                                child: Text(
+                                  'No accounts yet · Tap + Account to get started',
+                                  style: HomeBaseTypography.bodyMd(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              )
+                            else
+                              GridView.builder(
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
                               itemCount: vm.accounts.length,
@@ -484,7 +548,17 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          for (int i = 0; i < vm.budgets.length; i++) ...[
+                          if (vm.budgets.isEmpty)
+                            HomeBaseCard(
+                              child: Text(
+                                'No budgets yet · Tap + New Budget to track monthly spending',
+                                style: HomeBaseTypography.bodyMd(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            )
+                          else
+                            for (int i = 0; i < vm.budgets.length; i++) ...[
                             if (i > 0)
                               const SizedBox(height: AppTokens.cardGap),
                             _BudgetCard(
@@ -945,9 +1019,13 @@ class _DialogActionButton extends StatelessWidget {
 }
 
 class _AddAccountDialog extends StatefulWidget {
-  const _AddAccountDialog({required this.currencyCode});
+  const _AddAccountDialog({
+    required this.currencyCode,
+    this.existingAccountNames = const {},
+  });
 
   final String currencyCode;
+  final Set<String> existingAccountNames;
 
   @override
   State<_AddAccountDialog> createState() => _AddAccountDialogState();
@@ -956,6 +1034,8 @@ class _AddAccountDialog extends StatefulWidget {
 class _AddAccountDialogState extends State<_AddAccountDialog> {
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _balanceCtrl = TextEditingController();
+  String? _nameError;
+  String? _balanceError;
 
   @override
   void dispose() {
@@ -966,9 +1046,27 @@ class _AddAccountDialogState extends State<_AddAccountDialog> {
 
   void _submit() {
     final name = _nameCtrl.text.trim();
-    if (name.isEmpty) return;
-    final bal = double.tryParse(_balanceCtrl.text.trim()) ?? 0;
-    Navigator.of(context).pop((name: name, balance: bal));
+    final rawBal = _balanceCtrl.text.trim();
+    final parsedBal = rawBal.isEmpty ? 0.0 : double.tryParse(rawBal);
+
+    String? nErr;
+    String? bErr;
+    if (name.isEmpty) {
+      nErr = 'Enter an account name';
+    } else if (widget.existingAccountNames.contains(name.toLowerCase())) {
+      nErr = 'Account already exists';
+    }
+    if (parsedBal == null) {
+      bErr = 'Enter a valid number';
+    }
+    if (nErr != null || bErr != null) {
+      setState(() {
+        _nameError = nErr;
+        _balanceError = bErr;
+      });
+      return;
+    }
+    Navigator.of(context).pop((name: name, balance: parsedBal!));
   }
 
   @override
@@ -1022,10 +1120,14 @@ class _AddAccountDialogState extends State<_AddAccountDialog> {
             TextField(
               key: const Key('new-account-name-input'),
               controller: _nameCtrl,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
                 hintText: 'e.g., bKash, Nagad, City Bank',
+                errorText: _nameError,
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
@@ -1037,25 +1139,30 @@ class _AddAccountDialogState extends State<_AddAccountDialog> {
             TextField(
               key: const Key('new-account-balance-input'),
               controller: _balanceCtrl,
+              onChanged: (_) {
+                if (_balanceError != null) setState(() => _balanceError = null);
+              },
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
               style: HomeBaseTypography.monoSm(color: colors.onSurface),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: '5000',
+                errorText: _balanceError,
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(),
                   child: const Text('Cancel'),
                 ),
-                const SizedBox(width: 8),
                 FilledButton(
                   onPressed: _submit,
                   style: FilledButton.styleFrom(shape: const StadiumBorder()),
@@ -1095,6 +1202,8 @@ class _EditAccountDialogState extends State<_EditAccountDialog> {
   final TextEditingController _transferAmountCtrl = TextEditingController();
   String? _destAccountId;
   String? _transferError;
+  String? _nameError;
+  String? _balanceError;
 
   @override
   void initState() {
@@ -1126,11 +1235,30 @@ class _EditAccountDialogState extends State<_EditAccountDialog> {
   void _saveChanges() {
     final name = _nameCtrl.text.trim();
     final balance = double.tryParse(_balanceCtrl.text.trim());
-    if (name.isEmpty || balance == null) return;
+    String? nErr;
+    String? bErr;
+    if (name.isEmpty) {
+      nErr = 'Enter an account name';
+    } else {
+      final duplicate = widget.viewModel.accounts.any(
+        (a) => a.id != widget.account.id && a.name.toLowerCase() == name.toLowerCase(),
+      );
+      if (duplicate) nErr = 'Account already exists';
+    }
+    if (balance == null) {
+      bErr = 'Enter a valid number';
+    }
+    if (nErr != null || bErr != null) {
+      setState(() {
+        _nameError = nErr;
+        _balanceError = bErr;
+      });
+      return;
+    }
     widget.viewModel.updateAccount(
       accountId: widget.account.id,
       name: name,
-      balance: balance,
+      balance: balance!,
     );
     Navigator.of(context).pop();
   }
@@ -1210,9 +1338,13 @@ class _EditAccountDialogState extends State<_EditAccountDialog> {
             TextField(
               key: const Key('edit-account-name-input'),
               controller: _nameCtrl,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
+                errorText: _nameError,
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
@@ -1224,13 +1356,17 @@ class _EditAccountDialogState extends State<_EditAccountDialog> {
             TextField(
               key: const Key('edit-account-balance-input'),
               controller: _balanceCtrl,
+              onChanged: (_) {
+                if (_balanceError != null) setState(() => _balanceError = null);
+              },
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
               style: HomeBaseTypography.monoSm(color: colors.onSurface),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
+                errorText: _balanceError,
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
@@ -1406,13 +1542,30 @@ class _BudgetFormDialogState extends State<_BudgetFormDialog> {
     super.dispose();
   }
 
+  String? _nameError;
+  String? _limitError;
+
   void _submit() {
     final name = _nameCtrl.text.trim();
-    final limit = double.tryParse(_limitCtrl.text.trim()) ?? 0;
-    if (name.isEmpty || limit <= 0) return;
+    final limit = double.tryParse(_limitCtrl.text.trim());
+    String? nErr;
+    String? lErr;
+    if (name.isEmpty) {
+      nErr = 'Enter a budget name';
+    }
+    if (limit == null || limit <= 0) {
+      lErr = 'Enter > 0';
+    }
+    if (nErr != null || lErr != null) {
+      setState(() {
+        _nameError = nErr;
+        _limitError = lErr;
+      });
+      return;
+    }
     Navigator.of(context).pop((
       name: name,
-      limit: limit,
+      limit: limit!,
       categoryFilter: _selectedCategory == _allOption ? null : _selectedCategory,
     ));
   }
@@ -1475,10 +1628,14 @@ class _BudgetFormDialogState extends State<_BudgetFormDialog> {
             TextField(
               key: const Key('budget-name-input'),
               controller: _nameCtrl,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
                 hintText: 'e.g., Groceries, Transport',
+                errorText: _nameError,
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
@@ -1544,16 +1701,22 @@ class _BudgetFormDialogState extends State<_BudgetFormDialog> {
                       TextField(
                         key: const Key('budget-limit-input'),
                         controller: _limitCtrl,
+                        onChanged: (_) {
+                          if (_limitError != null) {
+                            setState(() => _limitError = null);
+                          }
+                        },
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
                         style: HomeBaseTypography.monoSm(
                           color: colors.onSurface,
                         ),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           hintText: '5000',
+                          errorText: _limitError,
                           isDense: true,
-                          border: OutlineInputBorder(),
+                          border: const OutlineInputBorder(),
                         ),
                       ),
                     ],
@@ -1674,9 +1837,14 @@ class _TransactionSheetState extends State<_TransactionSheet> {
   }
 
   Future<void> _openAddCategoryDialog() async {
+    final existing = (_isIncome
+            ? widget.viewModel.incomeCategories
+            : widget.viewModel.expenseCategories)
+        .map((c) => c.toLowerCase())
+        .toSet();
     final added = await showHomeBaseDialog<String>(
       context: context,
-      builder: (_) => const _AddCategoryDialog(),
+      builder: (_) => _AddCategoryDialog(existingCategories: existing),
     );
     if (added != null && added.trim().isNotEmpty && mounted) {
       final clean = added.trim();
@@ -1757,17 +1925,34 @@ class _TransactionSheetState extends State<_TransactionSheet> {
     }
   }
 
+  String? _titleError;
+  String? _amountError;
+
   void _submit() {
     final title = _titleCtrl.text.trim();
     final amount = double.tryParse(_amountCtrl.text.trim());
-    if (title.isEmpty || amount == null || amount <= 0) return;
+    String? tErr;
+    String? aErr;
+    if (title.isEmpty) {
+      tErr = 'Enter a title';
+    }
+    if (amount == null || amount <= 0) {
+      aErr = 'Enter > 0';
+    }
+    if (tErr != null || aErr != null) {
+      setState(() {
+        _titleError = tErr;
+        _amountError = aErr;
+      });
+      return;
+    }
 
     final editing = widget.editingTx;
     if (editing != null) {
       widget.viewModel.updateTransaction(
         txId: editing.id,
         title: title,
-        amount: amount,
+        amount: amount!,
         category: _selectedCategory,
         accountName: _selectedAccount,
         isIncome: _isIncome,
@@ -1775,7 +1960,7 @@ class _TransactionSheetState extends State<_TransactionSheet> {
     } else {
       widget.viewModel.addTransaction(
         title: title,
-        amount: amount,
+        amount: amount!,
         category: _selectedCategory,
         accountName: _selectedAccount,
         isIncome: _isIncome,
@@ -1885,10 +2070,16 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                           TextField(
                             key: const Key('tx-title-input'),
                             controller: _titleCtrl,
-                            decoration: const InputDecoration(
+                            onChanged: (_) {
+                              if (_titleError != null) {
+                                setState(() => _titleError = null);
+                              }
+                            },
+                            decoration: InputDecoration(
                               hintText: 'Merchant or title',
+                              errorText: _titleError,
                               isDense: true,
-                              border: OutlineInputBorder(),
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ],
@@ -1911,16 +2102,22 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                           TextField(
                             key: const Key('tx-amount-input'),
                             controller: _amountCtrl,
+                            onChanged: (_) {
+                              if (_amountError != null) {
+                                setState(() => _amountError = null);
+                              }
+                            },
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
                             style: HomeBaseTypography.monoSm(
                               color: colors.onSurface,
                             ),
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               hintText: '450',
+                              errorText: _amountError,
                               isDense: true,
-                              border: OutlineInputBorder(),
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ],
@@ -2151,7 +2348,9 @@ class _CategoryChip extends StatelessWidget {
 }
 
 class _AddCategoryDialog extends StatefulWidget {
-  const _AddCategoryDialog();
+  const _AddCategoryDialog({this.existingCategories = const {}});
+
+  final Set<String> existingCategories;
 
   @override
   State<_AddCategoryDialog> createState() => _AddCategoryDialogState();
@@ -2159,6 +2358,7 @@ class _AddCategoryDialog extends StatefulWidget {
 
 class _AddCategoryDialogState extends State<_AddCategoryDialog> {
   final TextEditingController _nameCtrl = TextEditingController();
+  String? _errorText;
 
   @override
   void dispose() {
@@ -2168,7 +2368,14 @@ class _AddCategoryDialogState extends State<_AddCategoryDialog> {
 
   void _submit() {
     final clean = _nameCtrl.text.trim();
-    if (clean.isEmpty) return;
+    if (clean.isEmpty) {
+      setState(() => _errorText = 'Enter a category name');
+      return;
+    }
+    if (widget.existingCategories.contains(clean.toLowerCase())) {
+      setState(() => _errorText = 'Category already exists');
+      return;
+    }
     Navigator.of(context).pop(clean);
   }
 
@@ -2223,10 +2430,14 @@ class _AddCategoryDialogState extends State<_AddCategoryDialog> {
             TextField(
               key: const Key('new-category-name-input'),
               controller: _nameCtrl,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_errorText != null) setState(() => _errorText = null);
+              },
+              decoration: InputDecoration(
                 hintText: 'e.g., Utilities, Shopping',
+                errorText: _errorText,
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 16),

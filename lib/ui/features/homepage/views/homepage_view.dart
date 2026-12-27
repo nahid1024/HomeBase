@@ -231,6 +231,17 @@ class _HomepageViewState extends State<HomepageView> {
                                 widget.onNavigate(AppDestination.myDay),
                             child: Column(
                               children: [
+                                if (nextBlock == null && nextEvent == null)
+                                  _SpotlightRow(
+                                    icon: Icons.event_available_outlined,
+                                    iconBg: hb.surfaceVariantTint,
+                                    iconFg: colors.primary,
+                                    title: 'Nothing scheduled yet',
+                                    subtitle:
+                                        'Tap to plan your routine in MyDay',
+                                    timeText: 'Today',
+                                    timeColor: colors.onSurfaceVariant,
+                                  ),
                                 if (nextBlock != null)
                                   _SpotlightRow(
                                     icon: Icons.schedule_outlined,
@@ -555,6 +566,14 @@ class _HomepageViewState extends State<HomepageView> {
                               spacing: 8,
                               runSpacing: 8,
                               children: [
+                                if (primaryBudget == null &&
+                                    expense.accounts.isEmpty)
+                                  Text(
+                                    'No accounts or budgets yet · Tap to set up',
+                                    style: HomeBaseTypography.bodyMd(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
                                 for (final acc in expense.accounts.take(2))
                                   Container(
                                     padding: const EdgeInsets.symmetric(

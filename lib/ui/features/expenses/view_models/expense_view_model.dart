@@ -1,39 +1,42 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../../../data/repositories/homebase_seed_data.dart';
+import '../../../../data/database/app_database.dart' show AppDatabase;
+import '../../../../data/repositories/expense_repository.dart';
 import '../../../../domain/models/expense_models.dart';
 
 enum ExpenseFilter { all, expense, income, transfer }
 
 class ExpenseViewModel extends ChangeNotifier {
-  ExpenseViewModel()
-    : _accounts = HomeBaseSeedData.accounts(),
-      _budgets = HomeBaseSeedData.budgets(),
-      _transactions = HomeBaseSeedData.transactions();
+  ExpenseViewModel({
+    this._repository,
+    DateTime Function()? nowProvider,
+  }) : _now = nowProvider ?? clock.now,
+       _accounts = const [],
+       _budgets = const [],
+       _transactions = const [],
+       _expenseCategories = List<String>.from(
+         AppDatabase.starterExpenseCategories,
+       ),
+       _incomeCategories = List<String>.from(
+         AppDatabase.starterIncomeCategories,
+       ) {
+    final now = _now();
+    _lastMonthKey = '${now.year}-${now.month}';
+  }
 
-  static const List<String> _defaultExpenseCategories = [
-    'Groceries',
-    'Dining',
-    'Subscription',
-    'Transport',
-  ];
-
-  static const List<String> _defaultIncomeCategories = [
-    'Salary',
-    'Freelance',
-    'Gift',
-    'Other',
-  ];
+  final ExpenseRepository? _repository;
+  final DateTime Function() _now;
+  Future<void> _pendingWrite = Future<void>.value();
 
   List<Account> _accounts;
   List<Budget> _budgets;
   List<ExpenseTransaction> _transactions;
-  List<String> _expenseCategories = List<String>.from(
-    _defaultExpenseCategories,
-  );
-  List<String> _incomeCategories = List<String>.from(_defaultIncomeCategories);
+  List<String> _expenseCategories;
+  List<String> _incomeCategories;
   String? _selectedAccountFilter;
   ExpenseFilter _typeFilter = ExpenseFilter.all;
+  late String _lastMonthKey;
 
   List<Account> get accounts => List.unmodifiable(_accounts);
   List<Budget> get budgets => List.unmodifiable(_budgets);
@@ -65,6 +68,52 @@ class ExpenseViewModel extends ChangeNotifier {
 
   int get totalTransactionsCount => _transactions.length;
 
+  Future<void> init() async {
+    await reload();
+  }
+
+  Future<void> reload() async {
+    final repo = _repository;
+    if (repo == null) return;
+    final now = _now();
+    final snapshot = await repo.loadSnapshot(now: now);
+    _accounts = snapshot.accounts;
+    _budgets = snapshot.budgets;
+    _transactions = snapshot.transactions;
+    _expenseCategories = snapshot.expenseCategories;
+    _incomeCategories = snapshot.incomeCategories;
+    _lastMonthKey = '${now.year}-${now.month}';
+    if (_selectedAccountFilter != null &&
+        !_accounts.any((a) => a.name == _selectedAccountFilter)) {
+      _selectedAccountFilter = null;
+    }
+    notifyListeners();
+  }
+
+  Future<void> checkMonthRollover() async {
+    final now = _now();
+    final currentKey = '${now.year}-${now.month}';
+    if (_lastMonthKey == currentKey) return;
+    _lastMonthKey = currentKey;
+    _recomputeBudgets();
+    notifyListeners();
+  }
+
+  Future<void> flush() => _pendingWrite;
+
+  void _enqueue(Future<void> Function() task) {
+    if (_repository == null) return;
+    _pendingWrite = _pendingWrite.then((_) => task()).catchError((_) {});
+  }
+
+  void _recomputeBudgets() {
+    _budgets = ExpenseRepository.computeMonthlyBudgets(
+      rawBudgets: _budgets,
+      transactions: _transactions,
+      now: _now(),
+    );
+  }
+
   void selectAccountFilter(String? accountName) {
     if (_selectedAccountFilter == accountName) {
       _selectedAccountFilter = null;
@@ -90,6 +139,9 @@ class ExpenseViewModel extends ChangeNotifier {
     } else {
       _expenseCategories = [..._expenseCategories, trimmed];
     }
+    _enqueue(
+      () => _repository!.addCategory(isIncome: isIncome, name: trimmed),
+    );
     notifyListeners();
   }
 
@@ -103,20 +155,23 @@ class ExpenseViewModel extends ChangeNotifier {
     } else {
       _expenseCategories = next;
     }
+    _enqueue(
+      () => _repository!.deleteCategory(isIncome: isIncome, name: name),
+    );
     notifyListeners();
   }
 
   void addAccount({required String name, required double initialBalance}) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
-    _accounts = [
-      ..._accounts,
-      Account(
-        id: 'acc-${DateTime.now().microsecondsSinceEpoch}',
-        name: trimmed,
-        balance: initialBalance,
-      ),
-    ];
+    final account = Account(
+      id: 'acc-${DateTime.now().microsecondsSinceEpoch}',
+      name: trimmed,
+      balance: initialBalance,
+    );
+    final sortOrder = _accounts.length;
+    _accounts = [..._accounts, account];
+    _enqueue(() => _repository!.addAccount(account, sortOrder));
     notifyListeners();
   }
 
@@ -143,8 +198,9 @@ class ExpenseViewModel extends ChangeNotifier {
         _selectedAccountFilter = cleanName;
       }
       _transactions = _transactions.map((tx) {
-        final matchFrom = tx.accountName == oldName;
-        final matchTo = tx.toAccountName == oldName;
+        final matchFrom = tx.accountId == accountId || tx.accountName == oldName;
+        final matchTo =
+            tx.toAccountId == accountId || tx.toAccountName == oldName;
         if (!matchFrom && !matchTo) return tx;
         return tx.copyWith(
           accountName: matchFrom ? cleanName : tx.accountName,
@@ -153,6 +209,14 @@ class ExpenseViewModel extends ChangeNotifier {
       }).toList();
     }
 
+    _enqueue(
+      () => _repository!.updateAccount(
+        accountId: accountId,
+        name: cleanName,
+        balance: balance,
+        oldName: oldName,
+      ),
+    );
     notifyListeners();
   }
 
@@ -164,6 +228,14 @@ class ExpenseViewModel extends ChangeNotifier {
     if (_selectedAccountFilter == removedName) {
       _selectedAccountFilter = null;
     }
+    _transactions = _transactions.map((tx) {
+      if (tx.accountId != accountId && tx.toAccountId != accountId) return tx;
+      return tx.copyWith(
+        clearAccountId: tx.accountId == accountId,
+        clearToAccountId: tx.toAccountId == accountId,
+      );
+    }).toList();
+    _enqueue(() => _repository!.deleteAccount(accountId));
     notifyListeners();
   }
 
@@ -194,14 +266,25 @@ class ExpenseViewModel extends ChangeNotifier {
       id: 'tx-${DateTime.now().microsecondsSinceEpoch}',
       title: 'Transfer to ${dest.name}',
       category: 'Transfer',
+      accountId: src.id,
       accountName: src.name,
+      toAccountId: dest.id,
       toAccountName: dest.name,
       amount: amount,
       type: TransactionType.transfer,
       iconKey: 'swap_horiz',
+      createdAt: _now(),
     );
     _transactions = [tx, ..._transactions];
 
+    _enqueue(
+      () => _repository!.transferFunds(
+        fromAccountId: fromAccountId,
+        toAccountId: toAccountId,
+        amount: amount,
+        transaction: tx,
+      ),
+    );
     notifyListeners();
     return null;
   }
@@ -213,19 +296,21 @@ class ExpenseViewModel extends ChangeNotifier {
   }) {
     final trimmed = name.trim();
     if (trimmed.isEmpty || limit <= 0) return;
-    _budgets = [
-      ..._budgets,
-      Budget(
-        id: 'bud-${DateTime.now().microsecondsSinceEpoch}',
-        name: trimmed,
-        subtitle: categoryFilter == null
-            ? 'All expenses'
-            : 'Category budget · $categoryFilter',
-        limit: limit,
-        spent: 0,
+    final budget = Budget(
+      id: 'bud-${DateTime.now().microsecondsSinceEpoch}',
+      name: trimmed,
+      subtitle: ExpenseRepository.buildBudgetSubtitle(
+        now: _now(),
         categoryFilter: categoryFilter,
       ),
-    ];
+      limit: limit,
+      spent: 0,
+      categoryFilter: categoryFilter,
+    );
+    final sortOrder = _budgets.length;
+    _budgets = [..._budgets, budget];
+    _recomputeBudgets();
+    _enqueue(() => _repository!.addBudget(budget, sortOrder));
     notifyListeners();
   }
 
@@ -240,17 +325,21 @@ class ExpenseViewModel extends ChangeNotifier {
     final idx = _budgets.indexWhere((b) => b.id == budgetId);
     if (idx == -1) return;
 
-    final next = [..._budgets];
-    next[idx] = _budgets[idx].copyWith(
+    final updated = _budgets[idx].copyWith(
       name: trimmed,
       limit: limit,
       categoryFilter: categoryFilter,
       clearCategoryFilter: categoryFilter == null,
-      subtitle: categoryFilter == null
-          ? 'All expenses'
-          : 'Category budget · $categoryFilter',
+      subtitle: ExpenseRepository.buildBudgetSubtitle(
+        now: _now(),
+        categoryFilter: categoryFilter,
+      ),
     );
+    final next = [..._budgets];
+    next[idx] = updated;
     _budgets = next;
+    _recomputeBudgets();
+    _enqueue(() => _repository!.updateBudget(updated));
     notifyListeners();
   }
 
@@ -258,6 +347,7 @@ class ExpenseViewModel extends ChangeNotifier {
     final next = _budgets.where((b) => b.id != budgetId).toList();
     if (next.length == _budgets.length) return;
     _budgets = next;
+    _enqueue(() => _repository!.deleteBudget(budgetId));
     notifyListeners();
   }
 
@@ -276,23 +366,33 @@ class ExpenseViewModel extends ChangeNotifier {
         : category.trim();
     _ensureCategoryExists(isIncome: isIncome, category: cleanCat);
 
+    final matchedAccount = _accounts
+        .where((a) => a.name == accountName)
+        .firstOrNull;
     final type = isIncome ? TransactionType.income : TransactionType.expense;
     final tx = ExpenseTransaction(
       id: 'tx-${DateTime.now().microsecondsSinceEpoch}',
       title: trimmed,
       category: cleanCat,
-      accountName: accountName,
+      accountId: matchedAccount?.id,
+      accountName: matchedAccount?.name ?? accountName,
       amount: amount,
       type: type,
       iconKey: _iconKeyFor(type, cleanCat),
+      createdAt: _now(),
     );
 
     _transactions = [tx, ..._transactions];
-    _adjustAccountBalance(accountName, isIncome ? amount : -amount);
+    _adjustAccountBalance(
+      accountId: tx.accountId,
+      accountName: tx.accountName,
+      delta: isIncome ? amount : -amount,
+    );
     if (!isIncome) {
-      _adjustBudgetsForExpense(cleanCat, amount);
+      _recomputeBudgets();
     }
 
+    _enqueue(() => _repository!.addTransaction(tx));
     notifyListeners();
   }
 
@@ -317,32 +417,44 @@ class ExpenseViewModel extends ChangeNotifier {
         : category.trim();
     _ensureCategoryExists(isIncome: isIncome, category: cleanCat);
 
-    // Reverse old transaction impact
+    // Reverse old transaction impact if the source account still exists.
     final oldWasIncome = old.type == TransactionType.income;
-    _adjustAccountBalance(old.accountName, oldWasIncome ? -old.amount : old.amount);
-    if (!oldWasIncome) {
-      _adjustBudgetsForExpense(old.category, -old.amount);
+    if (old.accountId != null) {
+      _adjustAccountBalance(
+        accountId: old.accountId,
+        accountName: old.accountName,
+        delta: oldWasIncome ? -old.amount : old.amount,
+      );
     }
 
-    // Apply new transaction values and impact
+    final matchedAccount = _accounts
+        .where((a) => a.name == accountName)
+        .firstOrNull;
     final nextType = isIncome ? TransactionType.income : TransactionType.expense;
-    final nextList = [..._transactions];
-    nextList[idx] = old.copyWith(
+    final updated = old.copyWith(
       title: trimmed,
       amount: amount,
       category: cleanCat,
-      accountName: accountName,
+      accountId: matchedAccount?.id,
+      clearAccountId: matchedAccount == null,
+      accountName: matchedAccount?.name ?? accountName,
+      clearToAccountId: true,
       clearToAccountName: true,
       type: nextType,
       iconKey: _iconKeyFor(nextType, cleanCat),
     );
+    final nextList = [..._transactions];
+    nextList[idx] = updated;
     _transactions = nextList;
 
-    _adjustAccountBalance(accountName, isIncome ? amount : -amount);
-    if (!isIncome) {
-      _adjustBudgetsForExpense(cleanCat, amount);
-    }
+    _adjustAccountBalance(
+      accountId: updated.accountId,
+      accountName: updated.accountName,
+      delta: isIncome ? amount : -amount,
+    );
+    _recomputeBudgets();
 
+    _enqueue(() => _repository!.updateTransaction(updated));
     notifyListeners();
   }
 
@@ -352,31 +464,55 @@ class ExpenseViewModel extends ChangeNotifier {
     final tx = _transactions[idx];
 
     if (tx.type == TransactionType.transfer) {
-      _adjustAccountBalance(tx.accountName, tx.amount);
-      if (tx.toAccountName != null) {
-        _adjustAccountBalance(tx.toAccountName!, -tx.amount);
+      if (tx.accountId != null) {
+        _adjustAccountBalance(
+          accountId: tx.accountId,
+          accountName: tx.accountName,
+          delta: tx.amount,
+        );
+      }
+      if (tx.toAccountId != null) {
+        _adjustAccountBalance(
+          accountId: tx.toAccountId,
+          accountName: tx.toAccountName ?? '',
+          delta: -tx.amount,
+        );
       }
     } else {
       final wasIncome = tx.type == TransactionType.income;
-      _adjustAccountBalance(tx.accountName, wasIncome ? -tx.amount : tx.amount);
-      if (!wasIncome) {
-        _adjustBudgetsForExpense(tx.category, -tx.amount);
+      if (tx.accountId != null) {
+        _adjustAccountBalance(
+          accountId: tx.accountId,
+          accountName: tx.accountName,
+          delta: wasIncome ? -tx.amount : tx.amount,
+        );
       }
     }
 
     _transactions = [..._transactions]..removeAt(idx);
+    _recomputeBudgets();
+    _enqueue(() => _repository!.deleteTransaction(txId));
     notifyListeners();
   }
 
-  void reset() {
-    _accounts = HomeBaseSeedData.accounts();
-    _budgets = HomeBaseSeedData.budgets();
-    _transactions = HomeBaseSeedData.transactions();
-    _expenseCategories = List<String>.from(_defaultExpenseCategories);
-    _incomeCategories = List<String>.from(_defaultIncomeCategories);
+  Future<void> reset() async {
+    _accounts = const [];
+    _budgets = const [];
+    _transactions = const [];
+    _expenseCategories = List<String>.from(
+      AppDatabase.starterExpenseCategories,
+    );
+    _incomeCategories = List<String>.from(AppDatabase.starterIncomeCategories);
     _selectedAccountFilter = null;
     _typeFilter = ExpenseFilter.all;
-    notifyListeners();
+    final now = _now();
+    _lastMonthKey = '${now.year}-${now.month}';
+    if (_repository != null) {
+      await flush();
+      await reload();
+    } else {
+      notifyListeners();
+    }
   }
 
   void _ensureCategoryExists({
@@ -393,20 +529,17 @@ class ExpenseViewModel extends ChangeNotifier {
     }
   }
 
-  void _adjustAccountBalance(String accountName, double delta) {
+  void _adjustAccountBalance({
+    String? accountId,
+    required String accountName,
+    required double delta,
+  }) {
     _accounts = _accounts.map((acc) {
-      if (acc.name != accountName) return acc;
+      final match = accountId != null
+          ? acc.id == accountId
+          : acc.name == accountName;
+      if (!match) return acc;
       return acc.copyWith(balance: acc.balance + delta);
-    }).toList();
-  }
-
-  void _adjustBudgetsForExpense(String category, double delta) {
-    _budgets = _budgets.map((b) {
-      if (b.categoryFilter == null || b.categoryFilter == category) {
-        final nextSpent = (b.spent + delta).clamp(0.0, double.infinity);
-        return b.copyWith(spent: nextSpent);
-      }
-      return b;
     }).toList();
   }
 

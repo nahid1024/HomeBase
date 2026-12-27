@@ -26,12 +26,14 @@ class PomodoroState {
     this.hasCompletedSession = false,
     this.sessionIndex = 1,
     this.totalSessions = 4,
-    this.dndEnabled = true,
+    this.dndEnabled = false,
     this.chimeEnabled = true,
-    this.linkedTaskTitle = 'Finalize Flutter Drift schema',
-    this.linkedTaskSubtitle = 'To-Do List · Deep Work',
-    this.linkedTaskBadge = '2/4',
+    this.linkedTaskId,
+    this.linkedTaskTitle = 'Free Focus',
+    this.linkedTaskSubtitle = 'Tap to pick a routine or to-do',
+    this.linkedTaskBadge = '0/4',
     this.linkedTaskType = PomodoroFocusTargetType.todo,
+    this.targetEndTime,
   });
 
   final PomodoroMode mode;
@@ -45,10 +47,12 @@ class PomodoroState {
   final int totalSessions;
   final bool dndEnabled;
   final bool chimeEnabled;
+  final String? linkedTaskId;
   final String linkedTaskTitle;
   final String linkedTaskSubtitle;
   final String linkedTaskBadge;
   final PomodoroFocusTargetType linkedTaskType;
+  final DateTime? targetEndTime;
 
   int minutesForMode(PomodoroMode targetMode) => switch (targetMode) {
     PomodoroMode.focus => focusMinutes,
@@ -100,10 +104,14 @@ class PomodoroState {
     int? totalSessions,
     bool? dndEnabled,
     bool? chimeEnabled,
+    String? linkedTaskId,
+    bool clearLinkedTaskId = false,
     String? linkedTaskTitle,
     String? linkedTaskSubtitle,
     String? linkedTaskBadge,
     PomodoroFocusTargetType? linkedTaskType,
+    DateTime? targetEndTime,
+    bool clearTargetEndTime = false,
   }) {
     return PomodoroState(
       mode: mode ?? this.mode,
@@ -117,10 +125,35 @@ class PomodoroState {
       totalSessions: totalSessions ?? this.totalSessions,
       dndEnabled: dndEnabled ?? this.dndEnabled,
       chimeEnabled: chimeEnabled ?? this.chimeEnabled,
+      linkedTaskId: clearLinkedTaskId
+          ? null
+          : (linkedTaskId ?? this.linkedTaskId),
       linkedTaskTitle: linkedTaskTitle ?? this.linkedTaskTitle,
       linkedTaskSubtitle: linkedTaskSubtitle ?? this.linkedTaskSubtitle,
       linkedTaskBadge: linkedTaskBadge ?? this.linkedTaskBadge,
       linkedTaskType: linkedTaskType ?? this.linkedTaskType,
+      targetEndTime: clearTargetEndTime
+          ? null
+          : (targetEndTime ?? this.targetEndTime),
     );
   }
+}
+
+@immutable
+class PomodoroSessionLog {
+  const PomodoroSessionLog({
+    required this.id,
+    required this.mode,
+    required this.durationSeconds,
+    required this.completedAt,
+    required this.linkedTaskTitle,
+    required this.linkedTaskType,
+  });
+
+  final String id;
+  final PomodoroMode mode;
+  final int durationSeconds;
+  final DateTime completedAt;
+  final String linkedTaskTitle;
+  final PomodoroFocusTargetType linkedTaskType;
 }

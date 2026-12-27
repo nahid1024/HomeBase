@@ -147,42 +147,50 @@ abstract final class HomeBaseSeedData {
     ),
   ];
 
-  static List<ExpenseTransaction> transactions() => const [
+  static List<ExpenseTransaction> transactions() => [
     ExpenseTransaction(
       id: 'tx-1',
       title: 'Shwapno Super Shop',
       category: 'Groceries',
+      accountId: 'acc-checking',
       accountName: 'Checking',
       amount: 1850,
       type: TransactionType.expense,
       iconKey: 'shopping_bag',
+      createdAt: DateTime(2026, 12, 1),
     ),
     ExpenseTransaction(
       id: 'tx-2',
       title: 'Monthly Gym',
       category: 'Subscription',
+      accountId: 'acc-checking',
       accountName: 'Checking',
       amount: 1500,
       type: TransactionType.expense,
       iconKey: 'autorenew',
+      createdAt: DateTime(2026, 12, 1),
     ),
     ExpenseTransaction(
       id: 'tx-3',
       title: 'Freelance Deposit',
       category: 'Freelance',
+      accountId: 'acc-checking',
       accountName: 'Checking',
       amount: 25000,
       type: TransactionType.income,
       iconKey: 'south_west',
+      createdAt: DateTime(2026, 12, 1),
     ),
     ExpenseTransaction(
       id: 'tx-4',
       title: 'North End Coffee',
       category: 'Dining',
+      accountId: 'acc-cash',
       accountName: 'Cash',
       amount: 420,
       type: TransactionType.expense,
       iconKey: 'local_cafe',
+      createdAt: DateTime(2026, 12, 1),
     ),
   ];
 

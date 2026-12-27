@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/services/platform_services.dart';
 import '../../../core/motion/app_motion.dart';
+import '../../../core/platform/backup_file_channel.dart';
 import '../../../core/theme/app_themes.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/theme/app_typography.dart';
@@ -18,7 +23,11 @@ class SettingsView extends StatelessWidget {
     required this.viewModel,
     required this.myDayViewModel,
     required this.pomodoroViewModel,
+    this.dndService,
+    this.calendarService,
+    this.chimeService,
     required this.onExportBackup,
+    required this.onImportBackup,
     required this.onResetAll,
     this.entranceEpoch = 0,
   });
@@ -26,9 +35,273 @@ class SettingsView extends StatelessWidget {
   final SettingsViewModel viewModel;
   final MyDayViewModel myDayViewModel;
   final PomodoroViewModel pomodoroViewModel;
-  final String Function() onExportBackup;
-  final VoidCallback onResetAll;
+  final DndService? dndService;
+  final CalendarService? calendarService;
+  final ChimeService? chimeService;
+  final Future<String> Function() onExportBackup;
+  final Future<void> Function(String json) onImportBackup;
+  final Future<void> Function() onResetAll;
   final int entranceEpoch;
+
+  Future<void> _pickChimeSound(BuildContext context) async {
+    final service = chimeService;
+    if (service == null || !service.supportsPicker) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('Device sound picker is unavailable on this platform'),
+          ),
+        );
+      return;
+    }
+    final picked = await service.pickChimeSound(
+      currentUri: viewModel.settings.chimeSoundUri,
+    );
+    if (picked == null || !context.mounted) return;
+    viewModel.setChimeSound(uri: picked.uri, title: picked.title);
+    unawaited(service.playChime(soundUri: picked.uri));
+  }
+
+  Future<void> _syncMyDayCalendar() async {
+    final s = viewModel.settings;
+    await myDayViewModel.syncCalendarEvents(
+      connected: s.calendarSyncConnected,
+      selectedCalendarIds: s.selectedCalendarIds,
+      use24HourClock: s.use24HourClock,
+    );
+  }
+
+  Future<void> _handleCalendarSyncTap(BuildContext context) async {
+    final service = calendarService;
+    if (service == null) {
+      viewModel.toggleCalendarSync(!viewModel.settings.calendarSyncConnected);
+      return;
+    }
+
+    if (!viewModel.settings.calendarSyncConnected) {
+      final granted = await service.requestPermission();
+      if (!context.mounted) return;
+      if (!granted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text(
+                'Calendar permission is needed to show today\'s events',
+              ),
+            ),
+          );
+        return;
+      }
+      viewModel.toggleCalendarSync(true);
+      await _syncMyDayCalendar();
+      if (!context.mounted) return;
+    }
+
+    await _openCalendarPickerSheet(context, service);
+  }
+
+  Future<void> _openCalendarPickerSheet(
+    BuildContext context,
+    CalendarService service,
+  ) async {
+    final calendars = await service.listCalendars();
+    if (!context.mounted) return;
+
+    await showHomeBaseBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) {
+        final colors = sheetContext.colors;
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final selectedIds = viewModel.settings.selectedCalendarIds;
+            final allSelected = selectedIds == null;
+
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppTokens.gutterMd,
+                8,
+                AppTokens.gutterMd,
+                AppTokens.gutterMd,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Calendars in MyDay',
+                          style: HomeBaseTypography.titleLg(
+                            color: colors.onSurface,
+                          ),
+                        ),
+                      ),
+                      if (calendars.isNotEmpty)
+                        TextButton(
+                          onPressed: () {
+                            viewModel.setSelectedCalendarIds(null);
+                            setSheetState(() {});
+                            unawaited(_syncMyDayCalendar());
+                          },
+                          child: const Text('All'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (calendars.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        'No synced calendars found on this device.',
+                        style: HomeBaseTypography.bodyMd(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 280),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: calendars.length,
+                        itemBuilder: (context, index) {
+                          final cal = calendars[index];
+                          final isChecked =
+                              allSelected || selectedIds.contains(cal.id);
+                          return CheckboxListTile(
+                            value: isChecked,
+                            contentPadding: EdgeInsets.zero,
+                            secondary: Container(
+                              width: 14,
+                              height: 14,
+                              decoration: BoxDecoration(
+                                color: Color(cal.colorValue),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            title: Text(
+                              cal.name,
+                              style: HomeBaseTypography.titleMd(
+                                color: colors.onSurface,
+                              ),
+                            ),
+                            subtitle: cal.accountName.isNotEmpty
+                                ? Text(
+                                    cal.accountName,
+                                    style: HomeBaseTypography.labelSm(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  )
+                                : null,
+                            onChanged: (checked) {
+                              final allIds = [
+                                for (final c in calendars) c.id,
+                              ];
+                              final nextSet = <String>{
+                                ...(selectedIds ?? allIds),
+                              };
+                              if (checked == true) {
+                                nextSet.add(cal.id);
+                              } else {
+                                nextSet.remove(cal.id);
+                              }
+                              if (nextSet.length == allIds.length) {
+                                viewModel.setSelectedCalendarIds(null);
+                              } else {
+                                viewModel.setSelectedCalendarIds(
+                                  nextSet.toList(),
+                                );
+                              }
+                              setSheetState(() {});
+                              unawaited(_syncMyDayCalendar());
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () {
+                            viewModel.toggleCalendarSync(false);
+                            unawaited(_syncMyDayCalendar());
+                            Navigator.of(sheetContext).pop();
+                          },
+                          style: OutlinedButton.styleFrom(
+                            shape: const StadiumBorder(),
+                          ),
+                          child: const Text('Disconnect'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          style: FilledButton.styleFrom(
+                            shape: const StadiumBorder(),
+                          ),
+                          child: const Text('Done'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _maybePromptDndAccess(BuildContext context) async {
+    final service = dndService;
+    if (service == null || !service.isSupported) return;
+    final hasAccess = await service.hasPolicyAccess();
+    if (hasAccess || !context.mounted) return;
+
+    final open = await showHomeBaseDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colors = dialogContext.colors;
+        return AlertDialog(
+          backgroundColor: colors.surfaceContainerLowest,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+            side: BorderSide(color: colors.outlineVariant),
+          ),
+          title: Text(
+            'Allow Do Not Disturb Access?',
+            style: HomeBaseTypography.titleLg(color: colors.onSurface),
+          ),
+          content: Text(
+            'To silence notifications automatically during Pomodoro focus sessions and restore them afterward, grant Do Not Disturb access to HomeBase.',
+            style: HomeBaseTypography.bodyMd(color: colors.onSurfaceVariant),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Not Now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Open Settings'),
+            ),
+          ],
+        );
+      },
+    );
+    if (open == true) {
+      await service.openPolicyAccessSettings();
+    }
+  }
 
   Future<void> _pickDefaultProfile(BuildContext context) async {
     final selected = await showHomeBaseBottomSheet<String>(
@@ -118,7 +391,8 @@ class SettingsView extends StatelessWidget {
   }
 
   Future<void> _showExportDialog(BuildContext context) async {
-    final jsonText = onExportBackup();
+    final jsonText = await onExportBackup();
+    if (!context.mounted) return;
     await showHomeBaseDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -130,18 +404,65 @@ class SettingsView extends StatelessWidget {
             side: BorderSide(color: colors.outlineVariant),
           ),
           title: Text(
-            'Backup Snapshot',
+            'Full Backup JSON',
             style: HomeBaseTypography.titleLg(color: colors.onSurface),
           ),
-          content: SingleChildScrollView(
-            child: Text(
-              jsonText,
-              style: HomeBaseTypography.monoSm(
-                color: colors.onSurfaceVariant,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                jsonText,
+                style: HomeBaseTypography.monoSm(
+                  color: colors.onSurfaceVariant,
+                ),
               ),
             ),
           ),
           actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: jsonText));
+                if (dialogContext.mounted) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      content: Text('Backup JSON copied to clipboard'),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Copy JSON'),
+            ),
+            TextButton(
+              onPressed: () async {
+                final timestamp = DateTime.now()
+                    .toIso8601String()
+                    .replaceAll(':', '-')
+                    .split('.')
+                    .first;
+                final saved = await BackupFileChannel.saveBackupFile(
+                  fileName: 'homebase-backup-$timestamp.json',
+                  content: jsonText,
+                );
+                if (!dialogContext.mounted) return;
+                if (saved == true) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      content: Text('Backup file saved'),
+                    ),
+                  );
+                } else if (saved == null) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      content: Text('File saving unavailable — use Copy JSON'),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Save File'),
+            ),
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('Done'),
@@ -150,6 +471,21 @@ class SettingsView extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<void> _showImportDialog(BuildContext context) async {
+    final restored = await showHomeBaseDialog<bool>(
+      context: context,
+      builder: (_) => _ImportBackupDialog(onImportBackup: onImportBackup),
+    );
+    if (restored == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Backup restored successfully'),
+        ),
+      );
+    }
   }
 
   Future<void> _confirmReset(BuildContext context) async {
@@ -168,7 +504,7 @@ class SettingsView extends StatelessWidget {
             style: HomeBaseTypography.titleLg(color: colors.onSurface),
           ),
           content: Text(
-            'This restores all routines, tasks, timers, expenses, workouts, and theme settings to their defaults.',
+            'This wipes all routines, tasks, timers, expenses, workouts, and settings back to a clean blank slate.',
             style: HomeBaseTypography.bodyMd(color: colors.onSurfaceVariant),
           ),
           actions: [
@@ -189,10 +525,13 @@ class SettingsView extends StatelessWidget {
       },
     );
     if (confirmed == true) {
-      onResetAll();
+      await onResetAll();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('HomeBase data reset to defaults')),
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('HomeBase wiped to a clean blank state'),
+          ),
         );
       }
     }
@@ -448,7 +787,12 @@ class SettingsView extends StatelessWidget {
                                       const SizedBox(width: 12),
                                       HomeBaseSwitch(
                                         value: settings.use24HourClock,
-                                        onChanged: viewModel.toggle24HourClock,
+                                        onChanged: (v) {
+                                          viewModel.toggle24HourClock(v);
+                                          if (settings.calendarSyncConnected) {
+                                            unawaited(_syncMyDayCalendar());
+                                          }
+                                        },
                                         semanticsLabel: 'Toggle 24-hour clock',
                                       ),
                                     ],
@@ -459,9 +803,7 @@ class SettingsView extends StatelessWidget {
                                   height: 1,
                                 ),
                                 InkWell(
-                                  onTap: () => viewModel.toggleCalendarSync(
-                                    !settings.calendarSyncConnected,
-                                  ),
+                                  onTap: () => _handleCalendarSyncTap(context),
                                   child: Padding(
                                     padding: const EdgeInsets.all(16),
                                     child: Row(
@@ -480,9 +822,12 @@ class SettingsView extends StatelessWidget {
                                               ),
                                               const SizedBox(height: 2),
                                               HomeBaseAnimatedText(
-                                                settings.calendarSyncConnected
-                                                    ? 'Connected · Google Calendar'
-                                                    : 'Disconnected · Tap to connect',
+                                                !settings.calendarSyncConnected
+                                                    ? 'Disconnected · Tap to connect'
+                                                    : (settings.selectedCalendarIds ==
+                                                              null
+                                                          ? 'Connected · All calendars'
+                                                          : 'Connected · ${settings.selectedCalendarIds!.length} selected'),
                                                 style:
                                                     HomeBaseTypography.bodyMd(
                                                       color:
@@ -562,11 +907,60 @@ class SettingsView extends StatelessWidget {
                                         onChanged: (v) {
                                           viewModel.toggleAutoDnd(v);
                                           pomodoroViewModel.setDnd(v);
+                                          if (v) {
+                                            unawaited(
+                                              _maybePromptDndAccess(context),
+                                            );
+                                          }
                                         },
                                         semanticsLabel:
                                             'Toggle auto do not disturb',
                                       ),
                                     ],
+                                  ),
+                                ),
+                                Divider(
+                                  color: colors.outlineVariant,
+                                  height: 1,
+                                ),
+                                InkWell(
+                                  key: const Key('timer-chime-sound-row'),
+                                  onTap: () => _pickChimeSound(context),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Timer Chime Sound',
+                                                style:
+                                                    HomeBaseTypography.titleMd(
+                                                      color: colors.onSurface,
+                                                    ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              HomeBaseAnimatedText(
+                                                settings.chimeSoundTitle,
+                                                style:
+                                                    HomeBaseTypography.bodyMd(
+                                                      color: colors
+                                                          .onSurfaceVariant,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Icon(
+                                          Icons.chevron_right,
+                                          size: 20,
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                                 Divider(
@@ -624,45 +1018,74 @@ class SettingsView extends StatelessWidget {
                     HomeBaseStaggeredEntrance(
                       index: 3,
                       epoch: entranceEpoch,
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () => _showExportDialog(context),
-                              style: OutlinedButton.styleFrom(
-                                backgroundColor: colors.surfaceContainerLowest,
-                                side: BorderSide(color: colors.outlineVariant),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => _showExportDialog(context),
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor:
+                                        colors.surfaceContainerLowest,
+                                    side: BorderSide(
+                                      color: colors.outlineVariant,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12,
+                                    ),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  child: Text(
+                                    'Export Backup',
+                                    style: HomeBaseTypography.labelLg(
+                                      color: colors.onSurface,
+                                    ),
+                                  ),
                                 ),
-                                shape: const StadiumBorder(),
                               ),
-                              child: Text(
-                                'Export Backup',
-                                style: HomeBaseTypography.labelLg(
-                                  color: colors.onSurface,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => _showImportDialog(context),
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor:
+                                        colors.surfaceContainerLowest,
+                                    side: BorderSide(
+                                      color: colors.outlineVariant,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12,
+                                    ),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  child: Text(
+                                    'Import Backup',
+                                    style: HomeBaseTypography.labelLg(
+                                      color: colors.onSurface,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: () => _confirmReset(context),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: colors.errorContainer,
-                                foregroundColor: colors.onErrorContainer,
-                                elevation: 0,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                                shape: const StadiumBorder(),
+                          const SizedBox(height: 10),
+                          FilledButton(
+                            onPressed: () => _confirmReset(context),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: colors.errorContainer,
+                              foregroundColor: colors.onErrorContainer,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 12,
                               ),
-                              child: Text(
-                                'Reset Data',
-                                style: HomeBaseTypography.labelLg(
-                                  color: colors.onErrorContainer,
-                                ),
+                              shape: const StadiumBorder(),
+                            ),
+                            child: Text(
+                              'Reset Data',
+                              style: HomeBaseTypography.labelLg(
+                                color: colors.onErrorContainer,
                               ),
                             ),
                           ),
@@ -779,6 +1202,132 @@ class _AppearanceModeSwitcher extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _ImportBackupDialog extends StatefulWidget {
+  const _ImportBackupDialog({required this.onImportBackup});
+
+  final Future<void> Function(String json) onImportBackup;
+
+  @override
+  State<_ImportBackupDialog> createState() => _ImportBackupDialogState();
+}
+
+class _ImportBackupDialogState extends State<_ImportBackupDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _errorText;
+  bool _isImporting = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickFile() async {
+    final picked = await BackupFileChannel.pickBackupFile();
+    if (!mounted) return;
+    if (!picked.supported) {
+      setState(() {
+        _errorText = 'File picker unavailable — paste JSON below.';
+      });
+      return;
+    }
+    if (picked.content != null) {
+      setState(() {
+        _controller.text = picked.content!;
+        _errorText = null;
+      });
+    }
+  }
+
+  Future<void> _restore() async {
+    final raw = _controller.text.trim();
+    if (raw.isEmpty) {
+      setState(() {
+        _errorText = 'Paste or pick backup JSON first.';
+      });
+      return;
+    }
+    setState(() {
+      _isImporting = true;
+      _errorText = null;
+    });
+    try {
+      await widget.onImportBackup(raw);
+      if (mounted) {
+        Navigator.of(context).pop(true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isImporting = false;
+          _errorText = e is FormatException
+              ? e.message
+              : 'Failed to restore backup.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return AlertDialog(
+      backgroundColor: colors.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      title: Text(
+        'Restore Backup',
+        style: HomeBaseTypography.titleLg(color: colors.onSurface),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Pick a HomeBase backup JSON file or paste backup JSON below. This replaces all current data.',
+              style: HomeBaseTypography.bodyMd(color: colors.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _isImporting ? null : _pickFile,
+              icon: const Icon(Icons.upload_file_outlined, size: 18),
+              label: const Text('Pick JSON File'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('import-backup-json-input'),
+              controller: _controller,
+              minLines: 4,
+              maxLines: 8,
+              style: HomeBaseTypography.monoSm(color: colors.onSurface),
+              decoration: InputDecoration(
+                hintText: 'Paste HomeBase backup JSON here...',
+                border: const OutlineInputBorder(),
+                errorText: _errorText,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isImporting
+              ? null
+              : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isImporting ? null : _restore,
+          child: Text(_isImporting ? 'Restoring...' : 'Restore'),
+        ),
+      ],
     );
   }
 }

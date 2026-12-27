@@ -33,8 +33,11 @@ class MyDayView extends StatefulWidget {
 
 class _MyDayViewState extends State<MyDayView> {
   bool _showAddBlockForm = false;
+  bool _eventsExpanded = false;
   String? _selectedRoutineId;
   String? _selectedTodoId;
+  String? _todoError;
+  String? _blockError;
   TimeOfDay _newBlockTime = const TimeOfDay(hour: 19, minute: 0);
   DateTime? _draftTodoReminder;
   final TextEditingController _blockTitleController = TextEditingController();
@@ -87,15 +90,26 @@ class _MyDayViewState extends State<MyDayView> {
     );
   }
 
+  DateTime _defaultReminderDateTime(DateTime now) {
+    final todaySevenPm = DateTime(now.year, now.month, now.day, 19, 0);
+    if (todaySevenPm.isAfter(now)) return todaySevenPm;
+    return DateTime(now.year, now.month, now.day, now.hour, now.minute)
+        .add(const Duration(hours: 1));
+  }
+
   void _submitBlock() {
     final title = _blockTitleController.text.trim();
-    if (title.isEmpty) return;
+    if (title.isEmpty) {
+      setState(() => _blockError = 'Enter a block title');
+      return;
+    }
     widget.viewModel.addRoutineBlock(
       time: _newBlockTime,
       title: title,
     );
     _blockTitleController.clear();
     setState(() {
+      _blockError = null;
       _newBlockTime = const TimeOfDay(hour: 19, minute: 0);
       _showAddBlockForm = false;
     });
@@ -103,28 +117,34 @@ class _MyDayViewState extends State<MyDayView> {
 
   void _submitTodo() {
     final title = _todoController.text.trim();
-    if (title.isEmpty) return;
+    if (title.isEmpty) {
+      setState(() => _todoError = 'Enter a task name');
+      return;
+    }
     widget.viewModel.addTodo(title, reminder: _draftTodoReminder);
     _todoController.clear();
-    if (_draftTodoReminder != null) {
-      setState(() => _draftTodoReminder = null);
-    }
+    setState(() {
+      _todoError = null;
+      _draftTodoReminder = null;
+    });
   }
 
   Future<void> _showDraftTodoReminderDialog() async {
     _clearSelection();
+    final taskPreview = _todoController.text.trim();
+    if (taskPreview.isEmpty) {
+      setState(() => _todoError = 'Enter a task name first');
+      return;
+    }
     final use24Hour =
         widget.settingsViewModel?.settings.use24HourClock ?? false;
     final now = DateTime.now();
-    final initial =
-        _draftTodoReminder ??
-        DateTime(now.year, now.month, now.day, 19, 0);
-    final taskPreview = _todoController.text.trim();
+    final initial = _draftTodoReminder ?? _defaultReminderDateTime(now);
 
     final result = await showHomeBaseDialog<({bool clear, DateTime? reminder})>(
       context: context,
       builder: (_) => _TodoReminderDialog(
-        taskTitle: taskPreview.isNotEmpty ? taskPreview : 'New task reminder',
+        taskTitle: taskPreview,
         initialDateTime: initial,
         hasExistingReminder: _draftTodoReminder != null,
         use24Hour: use24Hour,
@@ -145,10 +165,16 @@ class _MyDayViewState extends State<MyDayView> {
     _clearSelection();
     final created = await showHomeBaseDialog<String>(
       context: context,
-      builder: (_) => const _PromptTextDialog(
+      builder: (_) => _PromptTextDialog(
         title: 'New Routine Profile',
         hintText: 'e.g., Deep Sprint Week',
         confirmLabel: 'Create',
+        validator: (value) {
+          final exists = widget.viewModel.profiles.any(
+            (p) => p.name.toLowerCase() == value.toLowerCase(),
+          );
+          return exists ? 'A profile with that name already exists' : null;
+        },
       ),
     );
     if (created != null && created.trim().isNotEmpty) {
@@ -223,6 +249,12 @@ class _MyDayViewState extends State<MyDayView> {
         initialValue: profile.name,
         labelText: 'Profile Name',
         confirmLabel: 'Save',
+        validator: (value) {
+          final duplicate = widget.viewModel.profiles.any(
+            (p) => p.id != profile.id && p.name.toLowerCase() == value.toLowerCase(),
+          );
+          return duplicate ? 'A profile with that name already exists' : null;
+        },
       ),
     );
 
@@ -385,9 +417,7 @@ class _MyDayViewState extends State<MyDayView> {
     final use24Hour =
         widget.settingsViewModel?.settings.use24HourClock ?? false;
     final now = DateTime.now();
-    final initial =
-        todo.reminder ??
-        DateTime(now.year, now.month, now.day, 19, 0);
+    final initial = todo.reminder ?? _defaultReminderDateTime(now);
 
     final result = await showHomeBaseDialog<({bool clear, DateTime? reminder})>(
       context: context,
@@ -716,6 +746,14 @@ class _MyDayViewState extends State<MyDayView> {
                                             child: _EditorialInput(
                                               controller: _blockTitleController,
                                               hintText: 'Evening reading',
+                                              errorText: _blockError,
+                                              onChanged: (_) {
+                                                if (_blockError != null) {
+                                                  setState(
+                                                    () => _blockError = null,
+                                                  );
+                                                }
+                                              },
                                             ),
                                           ),
                                         ],
@@ -726,9 +764,10 @@ class _MyDayViewState extends State<MyDayView> {
                                             MainAxisAlignment.end,
                                         children: [
                                           TextButton(
-                                            onPressed: () => setState(
-                                              () => _showAddBlockForm = false,
-                                            ),
+                                            onPressed: () => setState(() {
+                                              _blockError = null;
+                                              _showAddBlockForm = false;
+                                            }),
                                             child: const Text('Cancel'),
                                           ),
                                           const SizedBox(width: 8),
@@ -827,7 +866,9 @@ class _MyDayViewState extends State<MyDayView> {
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
-                                  'Google Calendar',
+                                  vm.events.isEmpty
+                                      ? 'Device Calendar'
+                                      : '${vm.events.length} today',
                                   style: HomeBaseTypography.labelSm(
                                     color: colors.onSurfaceVariant,
                                   ),
@@ -837,77 +878,156 @@ class _MyDayViewState extends State<MyDayView> {
                             const SizedBox(height: 10),
                             HomeBaseCard(
                               padding: EdgeInsets.zero,
-                              child: Column(
-                                children: [
-                                  for (int i = 0; i < vm.events.length; i++) ...[
-                                    if (i > 0)
-                                      Divider(
-                                        color: colors.outlineVariant,
-                                        height: 1,
+                              child: vm.events.isEmpty
+                                  ? Padding(
+                                      padding: const EdgeInsets.all(16),
+                                      child: Text(
+                                        (widget
+                                                    .settingsViewModel
+                                                    ?.settings
+                                                    .calendarSyncConnected ??
+                                                false)
+                                            ? 'No upcoming events today.'
+                                            : 'No upcoming events · Connect Calendar Sync in Settings.',
+                                        style: HomeBaseTypography.bodyMd(
+                                          color: colors.onSurfaceVariant,
+                                        ),
                                       ),
-                                    Padding(
-                                      padding: const EdgeInsets.all(14),
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            width: 36,
-                                            height: 36,
-                                            decoration: BoxDecoration(
-                                              color: colors.surfaceContainerLow,
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    AppTokens.radiusMd,
-                                                  ),
+                                    )
+                                  : Column(
+                                      children: [
+                                        for (
+                                          int i = 0;
+                                          i <
+                                              (_eventsExpanded ||
+                                                      vm.events.length <= 1
+                                                  ? vm.events.length
+                                                  : 1);
+                                          i++
+                                        ) ...[
+                                          if (i > 0)
+                                            Divider(
+                                              color: colors.outlineVariant,
+                                              height: 1,
                                             ),
-                                            child: Icon(
-                                              vm.events[i].isVideoCall
-                                                  ? Icons.videocam_outlined
-                                                  : Icons.event_outlined,
-                                              size: 20,
-                                              color: vm.events[i].isVideoCall
-                                                  ? colors.secondary
-                                                  : colors.primary,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
+                                          Padding(
+                                            padding: const EdgeInsets.all(14),
+                                            child: Row(
                                               children: [
-                                                Text(
-                                                  vm.events[i].title,
-                                                  style:
-                                                      HomeBaseTypography.titleMd(
-                                                        color: colors.onSurface,
-                                                      ),
+                                                Container(
+                                                  width: 36,
+                                                  height: 36,
+                                                  decoration: BoxDecoration(
+                                                    color: colors
+                                                        .surfaceContainerLow,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          AppTokens.radiusMd,
+                                                        ),
+                                                  ),
+                                                  child: Icon(
+                                                    vm.events[i].isVideoCall
+                                                        ? Icons
+                                                              .videocam_outlined
+                                                        : Icons.event_outlined,
+                                                    size: 20,
+                                                    color:
+                                                        vm.events[i].isVideoCall
+                                                        ? colors.secondary
+                                                        : colors.primary,
+                                                  ),
                                                 ),
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        vm.events[i].title,
+                                                        style:
+                                                            HomeBaseTypography.titleMd(
+                                                              color: colors
+                                                                  .onSurface,
+                                                            ),
+                                                      ),
+                                                      Text(
+                                                        vm.events[i].subtitle,
+                                                        style:
+                                                            HomeBaseTypography.bodyMd(
+                                                              color: colors
+                                                                  .onSurfaceVariant,
+                                                            ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
                                                 Text(
-                                                  vm.events[i].subtitle,
+                                                  vm.events[i].time,
                                                   style:
-                                                      HomeBaseTypography.bodyMd(
-                                                        color: colors
-                                                            .onSurfaceVariant,
+                                                      HomeBaseTypography.monoSm(
+                                                        color:
+                                                            vm
+                                                                .events[i]
+                                                                .isVideoCall
+                                                            ? colors.secondary
+                                                            : colors
+                                                                  .onSurfaceVariant,
                                                       ),
                                                 ),
                                               ],
                                             ),
                                           ),
-                                          const SizedBox(width: 8),
-                                          Text(
-                                            vm.events[i].time,
-                                            style: HomeBaseTypography.monoSm(
-                                              color: vm.events[i].isVideoCall
-                                                  ? colors.secondary
-                                                  : colors.onSurfaceVariant,
+                                        ],
+                                        if (vm.events.length > 1) ...[
+                                          Divider(
+                                            color: colors.outlineVariant,
+                                            height: 1,
+                                          ),
+                                          InkWell(
+                                            key: const Key(
+                                              'toggle-more-events-button',
+                                            ),
+                                            onTap: () => setState(
+                                              () => _eventsExpanded =
+                                                  !_eventsExpanded,
+                                            ),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 14,
+                                                    vertical: 11,
+                                                  ),
+                                              child: Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    _eventsExpanded
+                                                        ? 'Show less'
+                                                        : 'Show ${vm.events.length - 1} more',
+                                                    style:
+                                                        HomeBaseTypography.labelMd(
+                                                          color: colors.primary,
+                                                        ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Icon(
+                                                    _eventsExpanded
+                                                        ? Icons.expand_less
+                                                        : Icons.expand_more,
+                                                    size: 18,
+                                                    color: colors.primary,
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ],
-                                      ),
+                                      ],
                                     ),
-                                  ],
-                                ],
-                              ),
                             ),
                           ],
                         ),
@@ -941,16 +1061,23 @@ class _MyDayViewState extends State<MyDayView> {
                             ),
                             const SizedBox(height: 10),
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
                                   child: TextField(
                                     controller: _todoController,
+                                    onChanged: (_) {
+                                      if (_todoError != null) {
+                                        setState(() => _todoError = null);
+                                      }
+                                    },
                                     onSubmitted: (_) => _submitTodo(),
                                     style: HomeBaseTypography.bodyMd(
                                       color: colors.onSurface,
                                     ),
                                     decoration: InputDecoration(
                                       hintText: 'Add a task for today...',
+                                      errorText: _todoError,
                                       hintStyle: HomeBaseTypography.bodyMd(
                                         color: colors.onSurfaceVariant,
                                       ),
@@ -975,6 +1102,23 @@ class _MyDayViewState extends State<MyDayView> {
                                         ),
                                         borderSide: BorderSide(
                                           color: colors.primary,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      errorBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          AppTokens.radiusLg,
+                                        ),
+                                        borderSide: BorderSide(
+                                          color: colors.error,
+                                        ),
+                                      ),
+                                      focusedErrorBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          AppTokens.radiusLg,
+                                        ),
+                                        borderSide: BorderSide(
+                                          color: colors.error,
                                           width: 2,
                                         ),
                                       ),
@@ -1834,6 +1978,7 @@ class _PromptTextDialog extends StatefulWidget {
     this.initialValue = '',
     this.labelText,
     this.hintText,
+    this.validator,
   });
 
   final String title;
@@ -1841,6 +1986,7 @@ class _PromptTextDialog extends StatefulWidget {
   final String initialValue;
   final String? labelText;
   final String? hintText;
+  final String? Function(String trimmed)? validator;
 
   @override
   State<_PromptTextDialog> createState() => _PromptTextDialogState();
@@ -1848,6 +1994,7 @@ class _PromptTextDialog extends StatefulWidget {
 
 class _PromptTextDialogState extends State<_PromptTextDialog> {
   late final TextEditingController _controller;
+  String? _errorText;
 
   @override
   void initState() {
@@ -1859,6 +2006,20 @@ class _PromptTextDialogState extends State<_PromptTextDialog> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  void _submit() {
+    final trimmed = _controller.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _errorText = 'This field cannot be empty');
+      return;
+    }
+    final customError = widget.validator?.call(trimmed);
+    if (customError != null) {
+      setState(() => _errorText = customError);
+      return;
+    }
+    Navigator.of(context).pop(trimmed);
   }
 
   @override
@@ -1880,12 +2041,16 @@ class _PromptTextDialogState extends State<_PromptTextDialog> {
         child: TextField(
           controller: _controller,
           autofocus: true,
+          onChanged: (_) {
+            if (_errorText != null) setState(() => _errorText = null);
+          },
           decoration: InputDecoration(
             labelText: widget.labelText,
             hintText: widget.hintText,
+            errorText: _errorText,
             border: const OutlineInputBorder(),
           ),
-          onSubmitted: (v) => Navigator.of(context).pop(v),
+          onSubmitted: (_) => _submit(),
         ),
       ),
       actions: [
@@ -1894,7 +2059,7 @@ class _PromptTextDialogState extends State<_PromptTextDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
+          onPressed: _submit,
           child: Text(widget.confirmLabel),
         ),
       ],
@@ -1923,6 +2088,7 @@ class _EditRoutineBlockDialog extends StatefulWidget {
 class _EditRoutineBlockDialogState extends State<_EditRoutineBlockDialog> {
   late TimeOfDay _selectedTime;
   late final TextEditingController _titleController;
+  String? _errorText;
 
   @override
   void initState() {
@@ -1935,6 +2101,15 @@ class _EditRoutineBlockDialogState extends State<_EditRoutineBlockDialog> {
   void dispose() {
     _titleController.dispose();
     super.dispose();
+  }
+
+  void _save() {
+    final trimmed = _titleController.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _errorText = 'Enter a block title');
+      return;
+    }
+    Navigator.of(context).pop((time: _selectedTime, title: trimmed));
   }
 
   @override
@@ -1976,9 +2151,13 @@ class _EditRoutineBlockDialogState extends State<_EditRoutineBlockDialog> {
             const SizedBox(height: 12),
             TextField(
               controller: _titleController,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_errorText != null) setState(() => _errorText = null);
+              },
+              decoration: InputDecoration(
                 labelText: 'Block Title',
-                border: OutlineInputBorder(),
+                errorText: _errorText,
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -1990,10 +2169,7 @@ class _EditRoutineBlockDialogState extends State<_EditRoutineBlockDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop((
-            time: _selectedTime,
-            title: _titleController.text,
-          )),
+          onPressed: _save,
           child: const Text('Save'),
         ),
       ],
@@ -2025,6 +2201,7 @@ class _TodoReminderDialog extends StatefulWidget {
 class _TodoReminderDialogState extends State<_TodoReminderDialog> {
   late DateTime _selectedDate;
   late TimeOfDay _selectedTime;
+  String? _errorText;
 
   @override
   void initState() {
@@ -2044,6 +2221,15 @@ class _TodoReminderDialogState extends State<_TodoReminderDialog> {
     _selectedTime.hour,
     _selectedTime.minute,
   );
+
+  void _save() {
+    final target = _combinedDateTime;
+    if (!target.isAfter(DateTime.now())) {
+      setState(() => _errorText = 'Choose a future date and time');
+      return;
+    }
+    Navigator.of(context).pop((clear: false, reminder: target));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2090,6 +2276,7 @@ class _TodoReminderDialogState extends State<_TodoReminderDialog> {
                   final picked = await widget.onPickDate(_selectedDate);
                   if (picked != null && mounted) {
                     setState(() {
+                      _errorText = null;
                       _selectedDate = DateTime(
                         picked.year,
                         picked.month,
@@ -2137,10 +2324,20 @@ class _TodoReminderDialogState extends State<_TodoReminderDialog> {
               onTap: () async {
                 final picked = await widget.onPickTime(_selectedTime);
                 if (picked != null && mounted) {
-                  setState(() => _selectedTime = picked);
+                  setState(() {
+                    _errorText = null;
+                    _selectedTime = picked;
+                  });
                 }
               },
             ),
+            if (_errorText != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _errorText!,
+                style: HomeBaseTypography.labelSm(color: colors.error),
+              ),
+            ],
           ],
         ),
       ),
@@ -2158,9 +2355,7 @@ class _TodoReminderDialogState extends State<_TodoReminderDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(
-            context,
-          ).pop((clear: false, reminder: _combinedDateTime)),
+          onPressed: _save,
           child: const Text('Save'),
         ),
       ],
@@ -2215,19 +2410,25 @@ class _EditorialInput extends StatelessWidget {
   const _EditorialInput({
     required this.controller,
     required this.hintText,
+    this.errorText,
+    this.onChanged,
   });
 
   final TextEditingController controller;
   final String hintText;
+  final String? errorText;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     return TextField(
       controller: controller,
+      onChanged: onChanged,
       style: HomeBaseTypography.bodyMd(color: colors.onSurface),
       decoration: InputDecoration(
         hintText: hintText,
+        errorText: errorText,
         filled: true,
         fillColor: colors.surfaceContainerLow,
         contentPadding: const EdgeInsets.symmetric(
@@ -2241,6 +2442,14 @@ class _EditorialInput extends StatelessWidget {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           borderSide: BorderSide(color: colors.primary, width: 2),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+          borderSide: BorderSide(color: colors.error),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+          borderSide: BorderSide(color: colors.error, width: 2),
         ),
       ),
     );

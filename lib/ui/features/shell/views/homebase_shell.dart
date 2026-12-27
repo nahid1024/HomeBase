@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/homebase_dependencies.dart';
 import '../../../../domain/models/app_destination.dart';
 import '../../../core/theme/app_themes.dart';
 import '../../../core/widgets/homebase_drawer.dart';
@@ -27,6 +28,7 @@ class HomeBasePageScaffold extends StatelessWidget {
     required this.expenseViewModel,
     required this.workoutViewModel,
     required this.onNavigate,
+    this.dependencies,
   });
 
   final AppDestination destination;
@@ -35,24 +37,72 @@ class HomeBasePageScaffold extends StatelessWidget {
   final PomodoroViewModel pomodoroViewModel;
   final ExpenseViewModel expenseViewModel;
   final WorkoutViewModel workoutViewModel;
+  final HomeBaseDependencies? dependencies;
   final void Function(AppDestination target, {required AppDestination from})
   onNavigate;
 
-  void _resetAll() {
-    settingsViewModel.resetSettings();
-    myDayViewModel.reset();
-    pomodoroViewModel.reset();
-    expenseViewModel.reset();
-    workoutViewModel.reset();
+  Future<void> _resetAll() async {
+    await Future.wait([
+      settingsViewModel.flush(),
+      myDayViewModel.flush(),
+      pomodoroViewModel.flush(),
+      expenseViewModel.flush(),
+      workoutViewModel.flush(),
+    ]);
+    await dependencies?.resetAll();
+    await settingsViewModel.resetSettings();
+    await Future.wait([
+      myDayViewModel.reset(),
+      pomodoroViewModel.reset(),
+      expenseViewModel.reset(),
+      workoutViewModel.reset(),
+    ]);
   }
 
-  String _exportBackup() {
+  Future<String> _exportBackup() async {
+    final backupService = dependencies?.backupService;
+    if (backupService != null) {
+      await Future.wait([
+        settingsViewModel.flush(),
+        myDayViewModel.flush(),
+        pomodoroViewModel.flush(),
+        expenseViewModel.flush(),
+        workoutViewModel.flush(),
+      ]);
+      return backupService.exportBackupJson();
+    }
     return settingsViewModel.exportBackupJson(
       routineCount: myDayViewModel.profiles.length,
       todoCount: myDayViewModel.todos.length,
       txCount: expenseViewModel.totalTransactionsCount,
       workoutCount: workoutViewModel.workouts.length,
     );
+  }
+
+  Future<void> _importBackup(String rawJson) async {
+    final backupService = dependencies?.backupService;
+    if (backupService == null) {
+      throw const FormatException('Persistent backup storage is unavailable.');
+    }
+    await Future.wait([
+      settingsViewModel.flush(),
+      myDayViewModel.flush(),
+      pomodoroViewModel.flush(),
+      expenseViewModel.flush(),
+      workoutViewModel.flush(),
+    ]);
+    await backupService.importBackupJson(rawJson);
+    await settingsViewModel.reload();
+    await Future.wait([
+      myDayViewModel.reload(
+        defaultProfileName: settingsViewModel.settings.defaultRoutineProfile,
+      ),
+      pomodoroViewModel.reload(
+        initialAutoDnd: settingsViewModel.settings.autoDnd,
+      ),
+      expenseViewModel.reload(),
+      workoutViewModel.reload(),
+    ]);
   }
 
   Widget _buildBody() {
@@ -73,6 +123,7 @@ class HomeBasePageScaffold extends StatelessWidget {
         viewModel: pomodoroViewModel,
         myDayViewModel: myDayViewModel,
         settingsViewModel: settingsViewModel,
+        dndService: dependencies?.dndService,
       ),
       AppDestination.expenses => ExpenseTrackerView(
         viewModel: expenseViewModel,
@@ -83,7 +134,11 @@ class HomeBasePageScaffold extends StatelessWidget {
         viewModel: settingsViewModel,
         myDayViewModel: myDayViewModel,
         pomodoroViewModel: pomodoroViewModel,
+        dndService: dependencies?.dndService,
+        calendarService: dependencies?.calendarService,
+        chimeService: dependencies?.chimeService,
         onExportBackup: _exportBackup,
+        onImportBackup: _importBackup,
         onResetAll: _resetAll,
       ),
     };

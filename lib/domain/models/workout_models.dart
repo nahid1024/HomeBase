@@ -5,21 +5,25 @@ enum WorkoutTargetType { reps, duration }
 @immutable
 class WorkoutExercise {
   const WorkoutExercise({
+    this.id,
     required this.name,
     required this.target,
     this.targetType = WorkoutTargetType.reps,
   });
 
+  final String? id;
   final String name;
   final String target;
   final WorkoutTargetType targetType;
 
   WorkoutExercise copyWith({
+    String? id,
     String? name,
     String? target,
     WorkoutTargetType? targetType,
   }) {
     return WorkoutExercise(
+      id: id ?? this.id,
       name: name ?? this.name,
       target: target ?? this.target,
       targetType: targetType ?? this.targetType,
@@ -73,6 +77,7 @@ class WorkoutRoutine {
 class CompletedWorkoutLog {
   const CompletedWorkoutLog({
     required this.id,
+    this.splitId,
     required this.splitName,
     required this.exerciseName,
     required this.target,
@@ -85,6 +90,7 @@ class CompletedWorkoutLog {
   });
 
   final String id;
+  final String? splitId;
   final String splitName;
   final String exerciseName;
   final String target;
@@ -97,6 +103,7 @@ class CompletedWorkoutLog {
 
   CompletedWorkoutLog copyWith({
     String? id,
+    String? splitId,
     String? splitName,
     String? exerciseName,
     String? target,
@@ -109,6 +116,7 @@ class CompletedWorkoutLog {
   }) {
     return CompletedWorkoutLog(
       id: id ?? this.id,
+      splitId: splitId ?? this.splitId,
       splitName: splitName ?? this.splitName,
       exerciseName: exerciseName ?? this.exerciseName,
       target: target ?? this.target,

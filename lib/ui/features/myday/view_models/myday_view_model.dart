@@ -1,19 +1,44 @@
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../data/repositories/homebase_seed_data.dart';
+import '../../../../data/database/app_database.dart' show AppDatabase;
+import '../../../../data/repositories/myday_repository.dart';
+import '../../../../data/services/platform_services.dart';
 import '../../../../domain/models/routine_models.dart';
 
 class MyDayViewModel extends ChangeNotifier {
-  MyDayViewModel()
-    : _profiles = HomeBaseSeedData.routineProfiles(),
-      _events = HomeBaseSeedData.calendarEvents(),
-      _todos = HomeBaseSeedData.todos();
+  MyDayViewModel({
+    this._repository,
+    NotificationService? notificationService,
+    CalendarService? calendarService,
+    DateTime Function()? nowProvider,
+  }) : _notifications = notificationService ?? NoopNotificationService(),
+       _calendar = calendarService ?? const NoopCalendarService(),
+       _now = nowProvider ?? clock.now,
+       _profiles = [
+         const RoutineProfile(
+           id: AppDatabase.defaultProfileId,
+           name: AppDatabase.defaultProfileName,
+           blocks: [],
+         ),
+       ],
+       _events = const [],
+       _todos = const [] {
+    _lastRolloverDay = MyDayRepository.formatDayKey(_now());
+  }
+
+  final MyDayRepository? _repository;
+  final NotificationService _notifications;
+  final CalendarService _calendar;
+  final DateTime Function() _now;
+  Future<void> _pendingWrite = Future<void>.value();
 
   List<RoutineProfile> _profiles;
   int _activeProfileIndex = 0;
   bool _isPaused = false;
   List<CalendarEvent> _events;
   List<TodoItem> _todos;
+  late String _lastRolloverDay;
 
   List<RoutineProfile> get profiles => List.unmodifiable(_profiles);
   int get activeProfileIndex => _activeProfileIndex;
@@ -51,9 +76,177 @@ class MyDayViewModel extends ChangeNotifier {
   double get todoProgress =>
       _todos.isEmpty ? 0 : completedTodosCount / _todos.length;
 
+  Future<void> init({String? defaultProfileName}) async {
+    await reload(defaultProfileName: defaultProfileName);
+  }
+
+  Future<void> reload({String? defaultProfileName}) async {
+    final repo = _repository;
+    if (repo == null) return;
+    final snapshot = await repo.loadSnapshot(now: _now());
+    _profiles = snapshot.profiles.isNotEmpty
+        ? _withDynamicUpNext(snapshot.profiles)
+        : [
+            const RoutineProfile(
+              id: AppDatabase.defaultProfileId,
+              name: AppDatabase.defaultProfileName,
+              blocks: [],
+            ),
+          ];
+    _todos = snapshot.todos;
+    _isPaused = snapshot.isPaused;
+    _lastRolloverDay = MyDayRepository.formatDayKey(_now());
+
+    int resolvedIdx = 0;
+    if (snapshot.activeProfileId != null) {
+      final idx = _profiles.indexWhere((p) => p.id == snapshot.activeProfileId);
+      if (idx != -1) resolvedIdx = idx;
+    } else if (defaultProfileName != null) {
+      final idx = _profiles.indexWhere((p) => p.name == defaultProfileName);
+      if (idx != -1) resolvedIdx = idx;
+    }
+    _activeProfileIndex = resolvedIdx;
+    for (final todo in _todos) {
+      _enqueue(() => _syncTodoReminder(todo));
+    }
+    notifyListeners();
+  }
+
+  Future<void> syncCalendarEvents({
+    required bool connected,
+    List<String>? selectedCalendarIds,
+    required bool use24HourClock,
+  }) async {
+    if (!connected) {
+      if (_events.isNotEmpty) {
+        _events = const [];
+        notifyListeners();
+      }
+      return;
+    }
+    final granted = await _calendar.hasPermission();
+    if (!granted) {
+      if (_events.isNotEmpty) {
+        _events = const [];
+        notifyListeners();
+      }
+      return;
+    }
+    final fetched = await _calendar.fetchTodayEvents(
+      calendarIds: selectedCalendarIds,
+      use24HourClock: use24HourClock,
+    );
+    _events = fetched;
+    notifyListeners();
+  }
+
+  Future<void> checkDayRollover() async {
+    final now = _now();
+    final todayKey = MyDayRepository.formatDayKey(now);
+    final repo = _repository;
+    bool rolledOver = false;
+
+    if (repo != null) {
+      rolledOver = await repo.applyDailyRolloverIfNeeded(now);
+    } else if (_lastRolloverDay != todayKey) {
+      rolledOver = true;
+    }
+    _lastRolloverDay = todayKey;
+
+    if (rolledOver) {
+      _profiles = [
+        for (final profile in _profiles)
+          profile.copyWith(
+            blocks: [
+              for (final block in profile.blocks)
+                block.copyWith(
+                  isCompleted: false,
+                  subtitle: '${block.durationMinutes}m · Scheduled',
+                ),
+            ],
+          ),
+      ];
+    }
+    _profiles = _withDynamicUpNext(_profiles);
+    notifyListeners();
+  }
+
+  Future<void> flush() => _pendingWrite;
+
+  void _enqueue(Future<void> Function() task) {
+    _pendingWrite = _pendingWrite.then((_) => task()).catchError((_) {});
+  }
+
+  Future<void> _syncTodoReminder(TodoItem item) async {
+    final reminder = item.reminder;
+    if (!item.isCompleted && reminder != null && reminder.isAfter(_now())) {
+      if (!await _notifications.hasPermission()) {
+        await _notifications.requestPermission();
+      }
+      await _notifications.scheduleTodoReminder(
+        id: item.id,
+        title: item.title,
+        triggerAt: reminder,
+      );
+    } else {
+      await _notifications.cancelTodoReminder(item.id);
+    }
+  }
+
+  List<RoutineProfile> _withDynamicUpNext(List<RoutineProfile> source) {
+    final now = _now();
+    final nowMinutes = now.hour * 60 + now.minute;
+    return [
+      for (final profile in source)
+        profile.copyWith(blocks: _recomputeUpNext(profile.blocks, nowMinutes)),
+    ];
+  }
+
+  List<RoutineBlock> _recomputeUpNext(
+    List<RoutineBlock> blocks,
+    int nowMinutes,
+  ) {
+    if (blocks.isEmpty) return blocks;
+    int? upNextIndex;
+    for (int i = 0; i < blocks.length; i++) {
+      if (!blocks[i].isCompleted && blocks[i].minutesSinceMidnight >= nowMinutes) {
+        upNextIndex = i;
+        break;
+      }
+    }
+    if (upNextIndex == null) {
+      for (int i = 0; i < blocks.length; i++) {
+        if (!blocks[i].isCompleted) {
+          upNextIndex = i;
+          break;
+        }
+      }
+    }
+
+    return [
+      for (int i = 0; i < blocks.length; i++)
+        blocks[i].copyWith(
+          isUpNext: i == upNextIndex,
+          subtitle: blocks[i].isCompleted
+              ? '${blocks[i].durationMinutes}m · Completed'
+              : (i == upNextIndex
+                    ? '${blocks[i].durationMinutes}m · Up Next'
+                    : '${blocks[i].durationMinutes}m · Scheduled'),
+        ),
+    ];
+  }
+
   void cycleProfile() {
+    if (_profiles.isEmpty) return;
     _activeProfileIndex = (_activeProfileIndex + 1) % _profiles.length;
-    _isPaused = _profiles[_activeProfileIndex].name == 'Travel Mode';
+    _isPaused = false;
+    final activeId = activeProfile.id;
+    _enqueue(
+      () => _repository!.saveActiveProfileState(
+        profileId: activeId,
+        isPaused: _isPaused,
+      ),
+    );
     notifyListeners();
   }
 
@@ -62,6 +255,13 @@ class MyDayViewModel extends ChangeNotifier {
     if (idx == -1) return;
     _activeProfileIndex = idx;
     _isPaused = false;
+    final activeId = activeProfile.id;
+    _enqueue(
+      () => _repository!.saveActiveProfileState(
+        profileId: activeId,
+        isPaused: _isPaused,
+      ),
+    );
     notifyListeners();
   }
 
@@ -74,26 +274,32 @@ class MyDayViewModel extends ChangeNotifier {
     if (existingIdx != -1) {
       _activeProfileIndex = existingIdx;
       _isPaused = false;
+      final activeId = activeProfile.id;
+      _enqueue(
+        () => _repository!.saveActiveProfileState(
+          profileId: activeId,
+          isPaused: _isPaused,
+        ),
+      );
       notifyListeners();
       return;
     }
     final created = RoutineProfile(
       id: 'prof-${DateTime.now().microsecondsSinceEpoch}',
       name: trimmed,
-      blocks: [
-        RoutineBlock(
-          id: 'blk-${DateTime.now().microsecondsSinceEpoch}',
-          time: const TimeOfDay(hour: 9, minute: 0),
-          title: 'Morning Kickoff',
-          subtitle: '30m · Up Next',
-          durationMinutes: 30,
-          isUpNext: true,
-        ),
-      ],
+      blocks: const [],
     );
+    final sortOrder = _profiles.length;
     _profiles = [..._profiles, created];
     _activeProfileIndex = _profiles.length - 1;
     _isPaused = false;
+    _enqueue(() async {
+      await _repository!.insertProfile(created, sortOrder);
+      await _repository.saveActiveProfileState(
+        profileId: created.id,
+        isPaused: false,
+      );
+    });
     notifyListeners();
   }
 
@@ -110,6 +316,7 @@ class MyDayViewModel extends ChangeNotifier {
     final next = [..._profiles];
     next[idx] = next[idx].copyWith(name: trimmed);
     _profiles = next;
+    _enqueue(() => _repository!.renameProfile(id: id, name: trimmed));
     notifyListeners();
     return true;
   }
@@ -127,12 +334,29 @@ class MyDayViewModel extends ChangeNotifier {
     } else if (idx < _activeProfileIndex) {
       _activeProfileIndex -= 1;
     }
+    final activeId = activeProfile.id;
+    final paused = _isPaused;
+    _enqueue(() async {
+      await _repository!.deleteProfile(id);
+      await _repository.saveActiveProfileState(
+        profileId: activeId,
+        isPaused: paused,
+      );
+    });
     notifyListeners();
     return true;
   }
 
   void togglePause() {
     _isPaused = !_isPaused;
+    final activeId = activeProfile.id;
+    final paused = _isPaused;
+    _enqueue(
+      () => _repository!.saveActiveProfileState(
+        profileId: activeId,
+        isPaused: paused,
+      ),
+    );
     notifyListeners();
   }
 
@@ -143,15 +367,16 @@ class MyDayViewModel extends ChangeNotifier {
       id: 'blk-${DateTime.now().microsecondsSinceEpoch}',
       time: time,
       title: cleanTitle,
-      subtitle: '30m · Daily recurring',
+      subtitle: '30m · Scheduled',
       durationMinutes: 30,
     );
+    final now = _now();
     final blocks = [...activeProfile.blocks, block]
       ..sort(
         (a, b) => a.minutesSinceMidnight.compareTo(b.minutesSinceMidnight),
       );
-    final updated = activeProfile.copyWith(blocks: blocks);
-    _replaceActiveProfile(updated);
+    final recomputed = _recomputeUpNext(blocks, now.hour * 60 + now.minute);
+    _replaceActiveProfile(activeProfile.copyWith(blocks: recomputed));
   }
 
   void updateRoutineBlock({
@@ -161,17 +386,16 @@ class MyDayViewModel extends ChangeNotifier {
   }) {
     final cleanTitle = title.trim();
     if (cleanTitle.isEmpty) return;
+    final now = _now();
     final blocks = activeProfile.blocks.map((b) {
       if (b.id != id) return b;
-      return b.copyWith(
-        time: time,
-        title: cleanTitle,
-      );
+      return b.copyWith(time: time, title: cleanTitle);
     }).toList()
       ..sort(
         (a, b) => a.minutesSinceMidnight.compareTo(b.minutesSinceMidnight),
       );
-    _replaceActiveProfile(activeProfile.copyWith(blocks: blocks));
+    final recomputed = _recomputeUpNext(blocks, now.hour * 60 + now.minute);
+    _replaceActiveProfile(activeProfile.copyWith(blocks: recomputed));
   }
 
   void toggleRoutineBlockCompleted(String id) {
@@ -185,27 +409,28 @@ class MyDayViewModel extends ChangeNotifier {
     final blocks = activeProfile.blocks.map((b) {
       if (b.id != id || b.isCompleted == completed) return b;
       changed = true;
-      return b.copyWith(
-        isCompleted: completed,
-        subtitle: completed
-            ? '${b.durationMinutes}m · Completed'
-            : '${b.durationMinutes}m · ${b.isUpNext ? "Up Next" : "Scheduled"}',
-      );
+      return b.copyWith(isCompleted: completed);
     }).toList();
     if (!changed) return;
-    _replaceActiveProfile(activeProfile.copyWith(blocks: blocks));
+    final now = _now();
+    final recomputed = _recomputeUpNext(blocks, now.hour * 60 + now.minute);
+    _replaceActiveProfile(activeProfile.copyWith(blocks: recomputed));
   }
 
   void deleteRoutineBlock(String id) {
+    final now = _now();
     final blocks = activeProfile.blocks.where((b) => b.id != id).toList();
-    _replaceActiveProfile(activeProfile.copyWith(blocks: blocks));
+    final recomputed = _recomputeUpNext(blocks, now.hour * 60 + now.minute);
+    _replaceActiveProfile(activeProfile.copyWith(blocks: recomputed));
   }
 
   void insertRoutineBlockAt(int index, RoutineBlock block) {
+    final now = _now();
     final blocks = [...activeProfile.blocks];
     final safeIndex = index.clamp(0, blocks.length);
     blocks.insert(safeIndex, block);
-    _replaceActiveProfile(activeProfile.copyWith(blocks: blocks));
+    final recomputed = _recomputeUpNext(blocks, now.hour * 60 + now.minute);
+    _replaceActiveProfile(activeProfile.copyWith(blocks: recomputed));
   }
 
   void addTodo(String title, {DateTime? reminder}) {
@@ -217,6 +442,14 @@ class MyDayViewModel extends ChangeNotifier {
       reminder: reminder,
     );
     _todos = [item, ..._todos];
+    final snapshotTodos = _todos;
+    _enqueue(() async {
+      if (_repository != null) {
+        await _repository.upsertTodo(item, sortOrder: 0, createdAt: _now());
+        await _repository.saveTodoOrder(snapshotTodos);
+      }
+      await _syncTodoReminder(item);
+    });
     notifyListeners();
   }
 
@@ -227,38 +460,74 @@ class MyDayViewModel extends ChangeNotifier {
   }
 
   void setTodoCompleted(String id, bool completed) {
-    bool changed = false;
-    _todos = _todos.map((t) {
-      if (t.id != id || t.isCompleted == completed) return t;
-      changed = true;
-      return t.copyWith(isCompleted: completed);
-    }).toList();
-    if (changed) notifyListeners();
+    int? index;
+    for (int i = 0; i < _todos.length; i++) {
+      if (_todos[i].id == id && _todos[i].isCompleted != completed) {
+        index = i;
+        break;
+      }
+    }
+    if (index == null) return;
+    final updated = _todos[index].copyWith(isCompleted: completed);
+    final next = [..._todos];
+    next[index] = updated;
+    _todos = next;
+    final sortOrder = index;
+    _enqueue(() async {
+      if (_repository != null) {
+        await _repository.upsertTodo(updated, sortOrder: sortOrder);
+      }
+      await _syncTodoReminder(updated);
+    });
+    notifyListeners();
   }
 
   void updateTodo({required String id, required String title}) {
     final cleanTitle = title.trim();
     if (cleanTitle.isEmpty) return;
-    _todos = _todos
-        .map((t) => t.id == id ? t.copyWith(title: cleanTitle) : t)
-        .toList();
+    final idx = _todos.indexWhere((t) => t.id == id);
+    if (idx == -1) return;
+    final updated = _todos[idx].copyWith(title: cleanTitle);
+    final next = [..._todos];
+    next[idx] = updated;
+    _todos = next;
+    _enqueue(() async {
+      if (_repository != null) {
+        await _repository.upsertTodo(updated, sortOrder: idx);
+      }
+      await _syncTodoReminder(updated);
+    });
     notifyListeners();
   }
 
   void setTodoReminder(String id, DateTime? reminder) {
-    bool changed = false;
-    _todos = _todos.map((t) {
-      if (t.id != id || t.reminder == reminder) return t;
-      changed = true;
-      return reminder == null
-          ? t.copyWith(clearReminder: true)
-          : t.copyWith(reminder: reminder);
-    }).toList();
-    if (changed) notifyListeners();
+    final idx = _todos.indexWhere((t) => t.id == id);
+    if (idx == -1 || _todos[idx].reminder == reminder) return;
+    final updated = reminder == null
+        ? _todos[idx].copyWith(clearReminder: true)
+        : _todos[idx].copyWith(reminder: reminder);
+    final next = [..._todos];
+    next[idx] = updated;
+    _todos = next;
+    _enqueue(() async {
+      if (_repository != null) {
+        await _repository.upsertTodo(updated, sortOrder: idx);
+      }
+      await _syncTodoReminder(updated);
+    });
+    notifyListeners();
   }
 
   void deleteTodo(String id) {
     _todos = _todos.where((t) => t.id != id).toList();
+    final snapshotTodos = _todos;
+    _enqueue(() async {
+      if (_repository != null) {
+        await _repository.deleteTodo(id);
+        await _repository.saveTodoOrder(snapshotTodos);
+      }
+      await _notifications.cancelTodoReminder(id);
+    });
     notifyListeners();
   }
 
@@ -267,22 +536,56 @@ class MyDayViewModel extends ChangeNotifier {
     final safeIndex = index.clamp(0, next.length);
     next.insert(safeIndex, item);
     _todos = next;
+    final snapshotTodos = _todos;
+    _enqueue(() async {
+      if (_repository != null) {
+        await _repository.upsertTodo(
+          item,
+          sortOrder: safeIndex,
+          createdAt: _now(),
+        );
+        await _repository.saveTodoOrder(snapshotTodos);
+      }
+      await _syncTodoReminder(item);
+    });
     notifyListeners();
   }
 
-  void reset() {
-    _profiles = HomeBaseSeedData.routineProfiles();
+  Future<void> reset() async {
+    final previousIds = [for (final t in _todos) t.id];
+    _profiles = [
+      const RoutineProfile(
+        id: AppDatabase.defaultProfileId,
+        name: AppDatabase.defaultProfileName,
+        blocks: [],
+      ),
+    ];
     _activeProfileIndex = 0;
     _isPaused = false;
-    _events = HomeBaseSeedData.calendarEvents();
-    _todos = HomeBaseSeedData.todos();
-    notifyListeners();
+    _events = const [];
+    _todos = const [];
+    _lastRolloverDay = MyDayRepository.formatDayKey(_now());
+    for (final id in previousIds) {
+      await _notifications.cancelTodoReminder(id);
+    }
+    if (_repository != null) {
+      await flush();
+      await reload();
+    } else {
+      notifyListeners();
+    }
   }
 
   void _replaceActiveProfile(RoutineProfile updated) {
     final next = [..._profiles];
     next[_activeProfileIndex] = updated;
     _profiles = next;
+    _enqueue(
+      () => _repository!.replaceBlocksForProfile(
+        profileId: updated.id,
+        blocks: updated.blocks,
+      ),
+    );
     notifyListeners();
   }
 }

@@ -69,6 +69,23 @@ class RoutineProfile {
 }
 
 @immutable
+class DeviceCalendar {
+  const DeviceCalendar({
+    required this.id,
+    required this.name,
+    required this.accountName,
+    required this.colorValue,
+    this.isPrimary = false,
+  });
+
+  final String id;
+  final String name;
+  final String accountName;
+  final int colorValue;
+  final bool isPrimary;
+}
+
+@immutable
 class CalendarEvent {
   const CalendarEvent({
     required this.id,

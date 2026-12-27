@@ -1,17 +1,36 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../../../data/repositories/homebase_seed_data.dart';
+import '../../../../data/repositories/workout_repository.dart';
+import '../../../../data/services/platform_services.dart';
 import '../../../../domain/models/workout_models.dart';
 
 class WorkoutViewModel extends ChangeNotifier {
-  WorkoutViewModel() : _workouts = HomeBaseSeedData.workouts();
+  WorkoutViewModel({
+    this._repository,
+    ChimeService? chimeService,
+    this._chimeSoundUriProvider,
+    DateTime Function()? nowProvider,
+  }) : _chime = chimeService ?? const NoopChimeService(),
+       _now = nowProvider ?? clock.now {
+    _lastRolloverDay = _dayKey(_now());
+  }
 
-  List<WorkoutRoutine> _workouts;
+  final WorkoutRepository? _repository;
+  final ChimeService _chime;
+  final String? Function()? _chimeSoundUriProvider;
+  final DateTime Function() _now;
+  Future<void> _pendingWrite = Future<void>.value();
+  bool _chimeEnabled = true;
+
+  List<WorkoutRoutine> _workouts = const [];
+  List<CompletedWorkoutLog> _allLogs = const [];
   List<CompletedWorkoutLog> _completedToday = const [];
-  int _completedThisWeek = 3;
-  final int _streakDays = 4;
+  int _completedThisWeek = 0;
+  int _streakDays = 0;
+  late String _lastRolloverDay;
 
   WorkoutRoutine? _activeSplit;
   WorkoutExercise? _activeExercise;
@@ -19,6 +38,7 @@ class WorkoutViewModel extends ChangeNotifier {
   bool _isCountdown = false;
   int _countdownStartSeconds = 0;
   bool _isTimerRunning = false;
+  DateTime? _countdownEndTime;
   Timer? _timer;
 
   List<WorkoutRoutine> get workouts => List.unmodifiable(_workouts);
@@ -51,6 +71,80 @@ class WorkoutViewModel extends ChangeNotifier {
   bool get isCountdown => _isCountdown;
   bool get isTimerRunning => _isTimerRunning;
   bool get isCountdownFinished => _isCountdown && _timerSeconds == 0;
+  bool get chimeEnabled => _chimeEnabled;
+
+  void setChimeEnabled(bool enabled) {
+    if (_chimeEnabled == enabled) return;
+    _chimeEnabled = enabled;
+    notifyListeners();
+  }
+
+  static String _dayKey(DateTime d) => '${d.year}-${d.month}-${d.day}';
+
+  Future<void> init() async {
+    await reload();
+  }
+
+  Future<void> reload() async {
+    final repo = _repository;
+    if (repo == null) return;
+    final now = _now();
+    final snapshot = await repo.loadSnapshot(now: now);
+    _workouts = snapshot.splits;
+    _completedToday = snapshot.completedToday;
+    _completedThisWeek = snapshot.completedThisWeek;
+    _streakDays = snapshot.streakDays;
+    _lastRolloverDay = _dayKey(now);
+    notifyListeners();
+  }
+
+  Future<void> checkDayRollover() async {
+    final now = _now();
+    final todayKey = _dayKey(now);
+    if (_lastRolloverDay == todayKey) return;
+    _lastRolloverDay = todayKey;
+
+    if (_repository != null) {
+      await reload();
+    } else {
+      _recomputeInMemoryStats();
+      notifyListeners();
+    }
+  }
+
+  void syncFromClock() {
+    if (!_isCountdown || !_isTimerRunning || _countdownEndTime == null) return;
+    final remaining = _countdownEndTime!.difference(_now()).inSeconds;
+    if (remaining <= 0) {
+      _timerSeconds = 0;
+      _isTimerRunning = false;
+      _countdownEndTime = null;
+      _stopTicker();
+      if (_chimeEnabled) {
+        unawaited(_chime.playChime(soundUri: _chimeSoundUriProvider?.call()));
+      }
+      notifyListeners();
+      return;
+    }
+    if (remaining != _timerSeconds) {
+      _timerSeconds = remaining;
+      notifyListeners();
+    }
+  }
+
+  Future<void> flush() => _pendingWrite;
+
+  void _enqueue(Future<void> Function() task) {
+    if (_repository == null) return;
+    _pendingWrite = _pendingWrite.then((_) => task()).catchError((_) {});
+  }
+
+  void _recomputeInMemoryStats() {
+    final stats = WorkoutRepository.computeStats(_allLogs, _now());
+    _completedToday = stats.completedToday;
+    _completedThisWeek = stats.completedThisWeek;
+    _streakDays = stats.streakDays;
+  }
 
   static int? parseDurationSeconds(String target, WorkoutTargetType mode) {
     final text = target.trim().toLowerCase();
@@ -129,6 +223,7 @@ class WorkoutViewModel extends ChangeNotifier {
         : targetLabel.trim();
 
     final exercise = WorkoutExercise(
+      id: 'ex-${DateTime.now().microsecondsSinceEpoch}',
       name: cleanExercise,
       target: resolvedTarget,
       targetType: targetType,
@@ -147,15 +242,19 @@ class WorkoutViewModel extends ChangeNotifier {
       );
       if (existingIdx != -1) {
         final target = _workouts[existingIdx];
-        final next = [..._workouts];
-        next[existingIdx] = target.copyWith(
+        final updatedSplit = target.copyWith(
           exercises: [...target.exercises, exercise],
           scheduledWeekdays:
               target.scheduledWeekdays.isEmpty && cleanDays.isNotEmpty
               ? cleanDays
               : null,
         );
+        final next = [..._workouts];
+        next[existingIdx] = updatedSplit;
         _workouts = next;
+        _enqueue(
+          () => _repository!.upsertSplit(updatedSplit, sortOrder: existingIdx),
+        );
         notifyListeners();
         return;
       }
@@ -176,6 +275,12 @@ class WorkoutViewModel extends ChangeNotifier {
         exercises: [exercise],
       );
       _workouts = [created, ..._workouts];
+      final snapshotSplits = _workouts;
+      _enqueue(() async {
+        for (int i = 0; i < snapshotSplits.length; i++) {
+          await _repository!.upsertSplit(snapshotSplits[i], sortOrder: i);
+        }
+      });
       notifyListeners();
       return;
     }
@@ -183,9 +288,13 @@ class WorkoutViewModel extends ChangeNotifier {
     final idx = _workouts.indexWhere((w) => w.id == splitId);
     if (idx == -1) return;
     final split = _workouts[idx];
+    final updatedSplit = split.copyWith(
+      exercises: [...split.exercises, exercise],
+    );
     final next = [..._workouts];
-    next[idx] = split.copyWith(exercises: [...split.exercises, exercise]);
+    next[idx] = updatedSplit;
     _workouts = next;
+    _enqueue(() => _repository!.upsertSplit(updatedSplit, sortOrder: idx));
     notifyListeners();
   }
 
@@ -204,13 +313,15 @@ class WorkoutViewModel extends ChangeNotifier {
         scheduledWeekdays.where((d) => d >= 1 && d <= 7).toSet().toList()
           ..sort();
 
-    final next = [..._workouts];
-    next[idx] = _workouts[idx].copyWith(
+    final updatedSplit = _workouts[idx].copyWith(
       name: cleanName,
       scheduledWeekdays: cleanDays,
       exercises: List<WorkoutExercise>.from(exercises),
     );
+    final next = [..._workouts];
+    next[idx] = updatedSplit;
     _workouts = next;
+    _enqueue(() => _repository!.upsertSplit(updatedSplit, sortOrder: idx));
     notifyListeners();
   }
 
@@ -218,6 +329,7 @@ class WorkoutViewModel extends ChangeNotifier {
     final next = _workouts.where((w) => w.id != splitId).toList();
     if (next.length == _workouts.length) return;
     _workouts = next;
+    _enqueue(() => _repository!.deleteSplit(splitId));
     notifyListeners();
   }
 
@@ -235,9 +347,11 @@ class WorkoutViewModel extends ChangeNotifier {
 
     final nextExercises = [...split.exercises];
     nextExercises[exerciseIndex] = updated.copyWith(name: cleanName);
+    final updatedSplit = split.copyWith(exercises: nextExercises);
     final nextWorkouts = [..._workouts];
-    nextWorkouts[idx] = split.copyWith(exercises: nextExercises);
+    nextWorkouts[idx] = updatedSplit;
     _workouts = nextWorkouts;
+    _enqueue(() => _repository!.upsertSplit(updatedSplit, sortOrder: idx));
     notifyListeners();
   }
 
@@ -248,9 +362,11 @@ class WorkoutViewModel extends ChangeNotifier {
     if (exerciseIndex < 0 || exerciseIndex >= split.exercises.length) return;
 
     final nextExercises = [...split.exercises]..removeAt(exerciseIndex);
+    final updatedSplit = split.copyWith(exercises: nextExercises);
     final nextWorkouts = [..._workouts];
-    nextWorkouts[idx] = split.copyWith(exercises: nextExercises);
+    nextWorkouts[idx] = updatedSplit;
     _workouts = nextWorkouts;
+    _enqueue(() => _repository!.upsertSplit(updatedSplit, sortOrder: idx));
     notifyListeners();
   }
 
@@ -271,6 +387,7 @@ class WorkoutViewModel extends ChangeNotifier {
       _countdownStartSeconds = durationSec;
       _timerSeconds = durationSec;
       _isTimerRunning = true;
+      _countdownEndTime = _now().add(Duration(seconds: durationSec));
       notifyListeners();
       _startTicker();
     } else {
@@ -278,6 +395,7 @@ class WorkoutViewModel extends ChangeNotifier {
       _countdownStartSeconds = 0;
       _timerSeconds = 0;
       _isTimerRunning = false;
+      _countdownEndTime = null;
       notifyListeners();
     }
   }
@@ -287,6 +405,7 @@ class WorkoutViewModel extends ChangeNotifier {
     if (isCountdownFinished) {
       _timerSeconds = _countdownStartSeconds;
       _isTimerRunning = true;
+      _countdownEndTime = _now().add(Duration(seconds: _countdownStartSeconds));
       notifyListeners();
       _startTicker();
       return;
@@ -294,8 +413,18 @@ class WorkoutViewModel extends ChangeNotifier {
 
     _isTimerRunning = !_isTimerRunning;
     if (_isTimerRunning) {
+      if (_isCountdown) {
+        _countdownEndTime = _now().add(Duration(seconds: _timerSeconds));
+      }
       _startTicker();
     } else {
+      if (_isCountdown && _countdownEndTime != null) {
+        _timerSeconds = _countdownEndTime!
+            .difference(_now())
+            .inSeconds
+            .clamp(0, _countdownStartSeconds);
+      }
+      _countdownEndTime = null;
       _stopTicker();
     }
     notifyListeners();
@@ -317,22 +446,39 @@ class WorkoutViewModel extends ChangeNotifier {
               _countdownStartSeconds,
             )
           : 0;
-      _completedToday = [
-        CompletedWorkoutLog(
-          id: 'done-${DateTime.now().microsecondsSinceEpoch}',
-          splitName: split.name,
-          exerciseName: exercise.name,
-          target: exercise.target,
-          elapsedSeconds: durationSpent,
-          completedAt: DateTime.now(),
-          completedSets: completedSets,
-          totalSets: totalSets,
-          totalReps: totalReps,
-          setLogs: setLogs != null ? List.unmodifiable(setLogs) : null,
-        ),
-        ..._completedToday,
-      ];
-      _completedThisWeek += 1;
+      final now = _now();
+      final log = CompletedWorkoutLog(
+        id: 'done-${now.microsecondsSinceEpoch}',
+        splitId: split.id,
+        splitName: split.name,
+        exerciseName: exercise.name,
+        target: exercise.target,
+        elapsedSeconds: durationSpent,
+        completedAt: now,
+        completedSets: completedSets,
+        totalSets: totalSets,
+        totalReps: totalReps,
+        setLogs: setLogs != null ? List.unmodifiable(setLogs) : null,
+      );
+
+      if (_repository != null) {
+        _completedToday = [log, ..._completedToday];
+        _completedThisWeek += 1;
+        if (_streakDays == 0) {
+          _streakDays = 1;
+        }
+        _enqueue(() async {
+          await _repository.insertCompletedLog(log);
+          final refreshed = await _repository.loadSnapshot(now: _now());
+          _completedToday = refreshed.completedToday;
+          _completedThisWeek = refreshed.completedThisWeek;
+          _streakDays = refreshed.streakDays;
+          notifyListeners();
+        });
+      } else {
+        _allLogs = [log, ..._allLogs];
+        _recomputeInMemoryStats();
+      }
     }
     _clearActiveSession();
     notifyListeners();
@@ -349,15 +495,28 @@ class WorkoutViewModel extends ChangeNotifier {
     final idx = _completedToday.indexWhere((e) => e.id == logId);
     if (idx == -1) return;
 
-    final next = [..._completedToday];
-    next[idx] = _completedToday[idx].copyWith(
+    final updated = _completedToday[idx].copyWith(
       elapsedSeconds: elapsedSeconds,
       completedSets: completedSets,
       totalSets: totalSets,
       totalReps: totalReps,
       setLogs: setLogs != null ? List.unmodifiable(setLogs) : null,
     );
+    final next = [..._completedToday];
+    next[idx] = updated;
     _completedToday = next;
+
+    if (_repository != null) {
+      _enqueue(() => _repository.updateCompletedLog(updated));
+    } else {
+      final allIdx = _allLogs.indexWhere((e) => e.id == logId);
+      if (allIdx != -1) {
+        final nextAll = [..._allLogs];
+        nextAll[allIdx] = updated;
+        _allLogs = nextAll;
+      }
+      _recomputeInMemoryStats();
+    }
     notifyListeners();
   }
 
@@ -366,6 +525,20 @@ class WorkoutViewModel extends ChangeNotifier {
     if (next.length == _completedToday.length) return;
     _completedToday = next;
     _completedThisWeek = (_completedThisWeek - 1).clamp(0, 9999);
+
+    if (_repository != null) {
+      _enqueue(() async {
+        await _repository.deleteCompletedLog(logId);
+        final refreshed = await _repository.loadSnapshot(now: _now());
+        _completedToday = refreshed.completedToday;
+        _completedThisWeek = refreshed.completedThisWeek;
+        _streakDays = refreshed.streakDays;
+        notifyListeners();
+      });
+    } else {
+      _allLogs = _allLogs.where((e) => e.id != logId).toList();
+      _recomputeInMemoryStats();
+    }
     notifyListeners();
   }
 
@@ -375,13 +548,21 @@ class WorkoutViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void reset() {
+  Future<void> reset() async {
     _stopTicker();
-    _workouts = HomeBaseSeedData.workouts();
+    _workouts = const [];
+    _allLogs = const [];
     _completedToday = const [];
-    _completedThisWeek = 3;
+    _completedThisWeek = 0;
+    _streakDays = 0;
+    _lastRolloverDay = _dayKey(_now());
     _clearActiveSession();
-    notifyListeners();
+    if (_repository != null) {
+      await flush();
+      await reload();
+    } else {
+      notifyListeners();
+    }
   }
 
   void _clearActiveSession() {
@@ -391,6 +572,7 @@ class WorkoutViewModel extends ChangeNotifier {
     _isCountdown = false;
     _countdownStartSeconds = 0;
     _isTimerRunning = false;
+    _countdownEndTime = null;
   }
 
   void _startTicker() {
@@ -398,11 +580,21 @@ class WorkoutViewModel extends ChangeNotifier {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!_isTimerRunning) return;
       if (_isCountdown) {
-        if (_timerSeconds > 0) {
-          _timerSeconds -= 1;
-          if (_timerSeconds == 0) {
-            _isTimerRunning = false;
-            _stopTicker();
+        final remaining = _countdownEndTime != null
+            ? _countdownEndTime!.difference(_now()).inSeconds
+            : (_timerSeconds - 1);
+        if (remaining > 0) {
+          _timerSeconds = remaining;
+          notifyListeners();
+        } else {
+          _timerSeconds = 0;
+          _isTimerRunning = false;
+          _countdownEndTime = null;
+          _stopTicker();
+          if (_chimeEnabled) {
+            unawaited(
+              _chime.playChime(soundUri: _chimeSoundUriProvider?.call()),
+            );
           }
           notifyListeners();
         }

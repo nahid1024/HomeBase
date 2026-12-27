@@ -1,14 +1,140 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../../data/repositories/pomodoro_repository.dart';
+import '../../../../data/services/platform_services.dart';
 import '../../../../domain/models/pomodoro_models.dart';
 
 class PomodoroViewModel extends ChangeNotifier {
+  PomodoroViewModel({
+    this._repository,
+    NotificationService? notificationService,
+    DndService? dndService,
+    ChimeService? chimeService,
+    this._chimeSoundUriProvider,
+    DateTime Function()? nowProvider,
+  }) : _notifications = notificationService ?? NoopNotificationService(),
+       _dnd = dndService ?? const NoopDndService(),
+       _chime = chimeService ?? const NoopChimeService(),
+       _now = nowProvider ?? clock.now;
+
+  final PomodoroRepository? _repository;
+  final NotificationService _notifications;
+  final DndService _dnd;
+  final ChimeService _chime;
+  final String? Function()? _chimeSoundUriProvider;
+  final DateTime Function() _now;
+  Future<void> _pendingWrite = Future<void>.value();
+
   PomodoroState _state = const PomodoroState();
+  int _sessionsCompletedToday = 0;
   Timer? _timer;
 
   PomodoroState get state => _state;
+  int get sessionsCompletedToday => _sessionsCompletedToday;
+
+  Future<void> init({bool? initialAutoDnd}) async {
+    await reload(initialAutoDnd: initialAutoDnd);
+  }
+
+  Future<void> reload({bool? initialAutoDnd}) async {
+    _stopTicker();
+    final repo = _repository;
+    if (repo == null) return;
+
+    final loaded = repo.loadState(fallbackDnd: initialAutoDnd);
+    _sessionsCompletedToday = await repo.countFocusSessionsToday(_now());
+
+    if (loaded.isRunning && loaded.targetEndTime != null) {
+      final remaining = loaded.targetEndTime!.difference(_now()).inSeconds;
+      if (remaining <= 0) {
+        _state = loaded;
+        await _completeActiveSession(persistImmediately: true);
+        return;
+      }
+      _state = loaded.copyWith(remainingSeconds: remaining);
+      _persistState();
+      notifyListeners();
+      _startTicker();
+      return;
+    }
+
+    _state = loaded;
+    notifyListeners();
+  }
+
+  void syncFromClock() {
+    if (!_state.isRunning || _state.targetEndTime == null) return;
+    final remaining = _state.targetEndTime!.difference(_now()).inSeconds;
+    if (remaining <= 0) {
+      unawaited(_completeActiveSession());
+      return;
+    }
+    if (remaining != _state.remainingSeconds) {
+      _state = _state.copyWith(remainingSeconds: remaining);
+      notifyListeners();
+    }
+  }
+
+  Future<void> flush() => _pendingWrite;
+
+  void _enqueue(Future<void> Function() task) {
+    _pendingWrite = _pendingWrite.then((_) => task()).catchError((_) {});
+  }
+
+  void _persistState() {
+    final repo = _repository;
+    if (repo == null) return;
+    final snapshot = _state;
+    _enqueue(() => repo.saveState(snapshot));
+  }
+
+  void _syncRunningNotificationsAndDnd() {
+    final stateSnapshot = _state;
+    final targetEnd = stateSnapshot.targetEndTime;
+    if (!stateSnapshot.isRunning || targetEnd == null) return;
+
+    final suggestion = buildFinishSuggestion();
+    final ongoingTitle = switch (stateSnapshot.mode) {
+      PomodoroMode.focus => 'Focusing · ${stateSnapshot.linkedTaskTitle}',
+      PomodoroMode.shortBreak => 'Short Break',
+      PomodoroMode.longBreak => 'Long Break',
+    };
+    final ongoingSubtitle =
+        'Session ${stateSnapshot.sessionIndex} of ${stateSnapshot.totalSessions}';
+    final shouldDnd =
+        stateSnapshot.mode == PomodoroMode.focus && stateSnapshot.dndEnabled;
+
+    _enqueue(() async {
+      if (!await _notifications.hasPermission()) {
+        await _notifications.requestPermission();
+      }
+      await _notifications.startPomodoroNotifications(
+        ongoingTitle: ongoingTitle,
+        ongoingSubtitle: ongoingSubtitle,
+        completeTitle: suggestion.title,
+        completeBody: suggestion.body,
+        targetEndTime: targetEnd,
+        chimeEnabled: stateSnapshot.chimeEnabled,
+        chimeSoundUri: _chimeSoundUriProvider?.call(),
+        restoreDnd: shouldDnd,
+      );
+      if (shouldDnd) {
+        await _dnd.enableFocusDnd();
+      } else {
+        await _dnd.restorePreviousDnd();
+      }
+    });
+  }
+
+  void _stopNotificationsAndDnd() {
+    _enqueue(() async {
+      await _notifications.cancelPomodoroNotifications();
+      await _dnd.restorePreviousDnd();
+    });
+  }
 
   void selectMode(PomodoroMode mode) {
     _stopTicker();
@@ -17,20 +143,28 @@ class PomodoroViewModel extends ChangeNotifier {
       remainingSeconds: _state.minutesForMode(mode) * 60,
       isRunning: false,
       hasCompletedSession: false,
+      clearTargetEndTime: true,
     );
+    _persistState();
+    _stopNotificationsAndDnd();
     notifyListeners();
   }
 
   void startTimer() {
     if (_state.isRunning) return;
-    if (_state.remainingSeconds == 0) {
-      _state = _state.copyWith(
-        remainingSeconds: _state.totalSeconds,
-        hasCompletedSession: false,
-      );
+    var nextRemaining = _state.remainingSeconds;
+    if (nextRemaining <= 0) {
+      nextRemaining = _state.totalSeconds;
     }
 
-    _state = _state.copyWith(isRunning: true, hasCompletedSession: false);
+    _state = _state.copyWith(
+      remainingSeconds: nextRemaining,
+      isRunning: true,
+      hasCompletedSession: false,
+      targetEndTime: _now().add(Duration(seconds: nextRemaining)),
+    );
+    _persistState();
+    _syncRunningNotificationsAndDnd();
     notifyListeners();
     _startTicker();
   }
@@ -38,7 +172,19 @@ class PomodoroViewModel extends ChangeNotifier {
   void pauseTimer() {
     if (!_state.isRunning) return;
     _stopTicker();
-    _state = _state.copyWith(isRunning: false);
+    final remaining = _state.targetEndTime != null
+        ? _state.targetEndTime!.difference(_now()).inSeconds.clamp(
+            0,
+            _state.totalSeconds,
+          )
+        : _state.remainingSeconds;
+    _state = _state.copyWith(
+      remainingSeconds: remaining,
+      isRunning: false,
+      clearTargetEndTime: true,
+    );
+    _persistState();
+    _stopNotificationsAndDnd();
     notifyListeners();
   }
 
@@ -56,18 +202,30 @@ class PomodoroViewModel extends ChangeNotifier {
       remainingSeconds: _state.totalSeconds,
       isRunning: false,
       hasCompletedSession: false,
+      clearTargetEndTime: true,
     );
+    _persistState();
+    _stopNotificationsAndDnd();
     notifyListeners();
   }
 
   void restartCurrentSession() {
     final wasRunning = _state.isRunning;
     _stopTicker();
+    final total = _state.totalSeconds;
     _state = _state.copyWith(
-      remainingSeconds: _state.totalSeconds,
+      remainingSeconds: total,
       isRunning: wasRunning,
       hasCompletedSession: false,
+      targetEndTime: wasRunning ? _now().add(Duration(seconds: total)) : null,
+      clearTargetEndTime: !wasRunning,
     );
+    _persistState();
+    if (wasRunning) {
+      _syncRunningNotificationsAndDnd();
+    } else {
+      _stopNotificationsAndDnd();
+    }
     notifyListeners();
     if (wasRunning) {
       _startTicker();
@@ -82,7 +240,12 @@ class PomodoroViewModel extends ChangeNotifier {
       remainingSeconds: _state.focusMinutes * 60,
       isRunning: false,
       hasCompletedSession: false,
+      clearTargetEndTime: true,
     );
+    _persistState();
+    if (!autoStart) {
+      _stopNotificationsAndDnd();
+    }
     notifyListeners();
     if (autoStart) {
       startTimer();
@@ -109,7 +272,10 @@ class PomodoroViewModel extends ChangeNotifier {
       isRunning: false,
       hasCompletedSession: false,
       sessionIndex: nextSessionIndex,
+      clearTargetEndTime: true,
     );
+    _persistState();
+    _stopNotificationsAndDnd();
     notifyListeners();
   }
 
@@ -135,7 +301,10 @@ class PomodoroViewModel extends ChangeNotifier {
       remainingSeconds: nextRemaining,
       isRunning: false,
       hasCompletedSession: false,
+      clearTargetEndTime: true,
     );
+    _persistState();
+    _stopNotificationsAndDnd();
     notifyListeners();
   }
 
@@ -218,7 +387,12 @@ class PomodoroViewModel extends ChangeNotifier {
       remainingSeconds: _state.minutesForMode(mode) * 60,
       isRunning: false,
       hasCompletedSession: false,
+      clearTargetEndTime: true,
     );
+    _persistState();
+    if (!autoStart) {
+      _stopNotificationsAndDnd();
+    }
     notifyListeners();
     if (autoStart) {
       startTimer();
@@ -228,27 +402,39 @@ class PomodoroViewModel extends ChangeNotifier {
   void setDnd(bool enabled) {
     if (_state.dndEnabled == enabled) return;
     _state = _state.copyWith(dndEnabled: enabled);
+    _persistState();
+    if (_state.isRunning) {
+      _syncRunningNotificationsAndDnd();
+    }
     notifyListeners();
   }
 
   void setChime(bool enabled) {
     if (_state.chimeEnabled == enabled) return;
     _state = _state.copyWith(chimeEnabled: enabled);
+    _persistState();
+    if (_state.isRunning) {
+      _syncRunningNotificationsAndDnd();
+    }
     notifyListeners();
   }
 
   void setFocusTarget({
+    String? id,
     required String title,
     required String subtitle,
     required String badge,
     required PomodoroFocusTargetType type,
   }) {
     _state = _state.copyWith(
+      linkedTaskId: id,
+      clearLinkedTaskId: id == null,
       linkedTaskTitle: title,
       linkedTaskSubtitle: subtitle,
       linkedTaskBadge: badge,
       linkedTaskType: type,
     );
+    _persistState();
     notifyListeners();
   }
 
@@ -261,26 +447,84 @@ class PomodoroViewModel extends ChangeNotifier {
     );
   }
 
-  void reset() {
+  Future<void> reset() async {
     _stopTicker();
     _state = const PomodoroState();
+    _sessionsCompletedToday = 0;
+    await _notifications.cancelPomodoroNotifications();
+    await _dnd.restorePreviousDnd();
+    if (_repository != null) {
+      await flush();
+      await _repository.clearPrefs();
+      await reload();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  Future<void> _completeActiveSession({bool persistImmediately = false}) async {
+    _stopTicker();
+    final completedMode = _state.mode;
+    final duration = _state.totalSeconds;
+    final now = _now();
+    final log = PomodoroSessionLog(
+      id: 'pomo-${now.microsecondsSinceEpoch}',
+      mode: completedMode,
+      durationSeconds: duration,
+      completedAt: now,
+      linkedTaskTitle: _state.linkedTaskTitle,
+      linkedTaskType: _state.linkedTaskType,
+    );
+
+    if (completedMode == PomodoroMode.focus) {
+      _sessionsCompletedToday += 1;
+    }
+
+    final shouldPlayChime = !persistImmediately && _state.chimeEnabled;
+
+    _state = _state.copyWith(
+      remainingSeconds: 0,
+      isRunning: false,
+      hasCompletedSession: true,
+      clearTargetEndTime: true,
+    );
+
+    if (persistImmediately) {
+      await _notifications.cancelPomodoroNotifications();
+      await _dnd.restorePreviousDnd();
+      if (_repository != null) {
+        await _repository.recordSession(log);
+        await _repository.saveState(_state);
+      }
+    } else {
+      final stateSnapshot = _state;
+      _enqueue(() async {
+        await _notifications.cancelPomodoroNotifications();
+        await _dnd.restorePreviousDnd();
+        if (shouldPlayChime) {
+          await _chime.playChime(soundUri: _chimeSoundUriProvider?.call());
+        }
+        if (_repository != null) {
+          await _repository.recordSession(log);
+          await _repository.saveState(stateSnapshot);
+        }
+      });
+    }
     notifyListeners();
   }
 
   void _startTicker() {
     _stopTicker();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_state.remainingSeconds > 1) {
-        _state = _state.copyWith(remainingSeconds: _state.remainingSeconds - 1);
+      final endTime = _state.targetEndTime;
+      final remaining = endTime != null
+          ? endTime.difference(_now()).inSeconds
+          : (_state.remainingSeconds - 1);
+      if (remaining > 0) {
+        _state = _state.copyWith(remainingSeconds: remaining);
         notifyListeners();
       } else {
-        _stopTicker();
-        _state = _state.copyWith(
-          remainingSeconds: 0,
-          isRunning: false,
-          hasCompletedSession: true,
-        );
-        notifyListeners();
+        unawaited(_completeActiveSession());
       }
     });
   }

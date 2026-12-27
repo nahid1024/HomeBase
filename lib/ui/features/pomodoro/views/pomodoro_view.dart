@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/services/platform_services.dart';
 import '../../../../domain/models/pomodoro_models.dart';
 import '../../../core/motion/app_motion.dart';
 import '../../../core/platform/display_wake_lock.dart';
@@ -25,12 +27,14 @@ class PomodoroView extends StatelessWidget {
     required this.viewModel,
     required this.myDayViewModel,
     this.settingsViewModel,
+    this.dndService,
     this.entranceEpoch = 0,
   });
 
   final PomodoroViewModel viewModel;
   final MyDayViewModel myDayViewModel;
   final SettingsViewModel? settingsViewModel;
+  final DndService? dndService;
   final int entranceEpoch;
 
   IconData _focusTargetIcon(PomodoroFocusTargetType type) => switch (type) {
@@ -46,7 +50,6 @@ class PomodoroView extends StatelessWidget {
     final activeTodos = myDayViewModel.todos
         .where((t) => !t.isCompleted)
         .toList();
-    if (activeBlocks.isEmpty && activeTodos.isEmpty) return;
 
     final use24Hour = settingsViewModel?.settings.use24HourClock ?? false;
     final currentTitle = viewModel.state.linkedTaskTitle;
@@ -112,6 +115,27 @@ class PomodoroView extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (activeBlocks.isEmpty && activeTodos.isEmpty) ...[
+                          _FocusOptionTile(
+                            icon: Icons.timer_outlined,
+                            title: 'Free Focus',
+                            subtitle: 'Add blocks or to-dos in MyDay to link tasks',
+                            badge: currentTitle == 'Free Focus' ? 'Active' : '',
+                            selected: currentTitle == 'Free Focus',
+                            activeBg: hb.surfaceVariantTint.withValues(
+                              alpha: 0.45,
+                            ),
+                            onTap: () {
+                              viewModel.setFocusTarget(
+                                title: 'Free Focus',
+                                subtitle: 'Tap to pick a routine or to-do',
+                                badge: '0/4',
+                                type: PomodoroFocusTargetType.todo,
+                              );
+                              Navigator.of(sheetContext).pop();
+                            },
+                          ),
+                        ],
                         if (activeBlocks.isNotEmpty) ...[
                           Text(
                             'DAILY ROUTINE',
@@ -245,7 +269,10 @@ class PomodoroView extends StatelessWidget {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
-        builder: (_) => _ActivePomodoroScreen(viewModel: viewModel),
+        builder: (_) => _ActivePomodoroScreen(
+          viewModel: viewModel,
+          dndService: dndService,
+        ),
       ),
     );
     if (viewModel.state.isRunning) {
@@ -672,9 +699,13 @@ class PomodoroView extends StatelessWidget {
 }
 
 class _ActivePomodoroScreen extends StatefulWidget {
-  const _ActivePomodoroScreen({required this.viewModel});
+  const _ActivePomodoroScreen({
+    required this.viewModel,
+    this.dndService,
+  });
 
   final PomodoroViewModel viewModel;
+  final DndService? dndService;
 
   @override
   State<_ActivePomodoroScreen> createState() => _ActivePomodoroScreenState();
@@ -699,6 +730,49 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
   void _restartSession() {
     setState(() => _isResettingRing = true);
     widget.viewModel.restartCurrentSession();
+  }
+
+  Future<void> _toggleDnd(bool nextValue) async {
+    widget.viewModel.setDnd(nextValue);
+    if (!nextValue) return;
+    final service = widget.dndService;
+    if (service == null || !service.isSupported) return;
+    final hasAccess = await service.hasPolicyAccess();
+    if (hasAccess || !mounted) return;
+    final open = await showHomeBaseDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colors = dialogContext.colors;
+        return AlertDialog(
+          backgroundColor: colors.surfaceContainerLowest,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+            side: BorderSide(color: colors.outlineVariant),
+          ),
+          title: Text(
+            'Allow Do Not Disturb Access?',
+            style: HomeBaseTypography.titleLg(color: colors.onSurface),
+          ),
+          content: Text(
+            'Grant Do Not Disturb access so HomeBase can apply Priority Only mode during focus sessions and restore your previous settings automatically.',
+            style: HomeBaseTypography.bodyMd(color: colors.onSurfaceVariant),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Not Now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Open Settings'),
+            ),
+          ],
+        );
+      },
+    );
+    if (open == true) {
+      await service.openPolicyAccessSettings();
+    }
   }
 
   Future<void> _handleFinish(BuildContext context) async {
@@ -1091,8 +1165,8 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
                                         ? 'DND On'
                                         : 'DND Off',
                                     activeBg: hb.surfaceVariantTint,
-                                    onTap: () => widget.viewModel.setDnd(
-                                      !state.dndEnabled,
+                                    onTap: () => unawaited(
+                                      _toggleDnd(!state.dndEnabled),
                                     ),
                                   ),
                                 ],
@@ -1341,6 +1415,7 @@ class _EditTimersDialogState extends State<_EditTimersDialog> {
   late final TextEditingController _focusCtrl;
   late final TextEditingController _shortCtrl;
   late final TextEditingController _longCtrl;
+  String? _errorText;
 
   @override
   void initState() {
@@ -1361,15 +1436,29 @@ class _EditTimersDialogState extends State<_EditTimersDialog> {
   }
 
   void _submit() {
-    final focus = int.tryParse(_focusCtrl.text.trim()) ?? widget.initialFocus;
-    final shortB =
-        int.tryParse(_shortCtrl.text.trim()) ?? widget.initialShortBreak;
-    final longB =
-        int.tryParse(_longCtrl.text.trim()) ?? widget.initialLongBreak;
+    final focus = int.tryParse(_focusCtrl.text.trim());
+    final shortB = int.tryParse(_shortCtrl.text.trim());
+    final longB = int.tryParse(_longCtrl.text.trim());
+    if (focus == null || focus < 1 || focus > 120) {
+      setState(() => _errorText = 'Focus must be between 1 and 120 minutes');
+      return;
+    }
+    if (shortB == null || shortB < 1 || shortB > 60) {
+      setState(
+        () => _errorText = 'Short Break must be between 1 and 60 minutes',
+      );
+      return;
+    }
+    if (longB == null || longB < 1 || longB > 90) {
+      setState(
+        () => _errorText = 'Long Break must be between 1 and 90 minutes',
+      );
+      return;
+    }
     Navigator.of(context).pop((
-      focus: focus.clamp(1, 120),
-      shortBreak: shortB.clamp(1, 60),
-      longBreak: longB.clamp(1, 90),
+      focus: focus,
+      shortBreak: shortB,
+      longBreak: longB,
     ));
   }
 
@@ -1399,6 +1488,9 @@ class _EditTimersDialogState extends State<_EditTimersDialog> {
             child: TextField(
               key: fieldKey,
               controller: controller,
+              onChanged: (_) {
+                if (_errorText != null) setState(() => _errorText = null);
+              },
               keyboardType: TextInputType.number,
               textAlign: TextAlign.right,
               inputFormatters: [
@@ -1505,6 +1597,13 @@ class _EditTimersDialogState extends State<_EditTimersDialog> {
               _longCtrl,
               const Key('edit-long-minutes-input'),
             ),
+            if (_errorText != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _errorText!,
+                style: HomeBaseTypography.labelSm(color: colors.error),
+              ),
+            ],
             const SizedBox(height: 18),
             Row(
               children: [

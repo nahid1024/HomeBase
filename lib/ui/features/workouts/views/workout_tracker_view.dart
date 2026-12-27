@@ -35,6 +35,8 @@ class WorkoutTrackerView extends StatefulWidget {
 class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
   bool _showCreateForm = false;
   String? _selectedSplitId;
+  String? _newSplitError;
+  String? _exerciseNameError;
   WorkoutTargetType _targetType = WorkoutTargetType.reps;
   Duration _targetDuration = const Duration(seconds: 45);
   final Set<int> _newSplitWeekdays = <int>{DateTime.now().weekday};
@@ -75,11 +77,25 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
 
   void _submitExercise(List<WorkoutRoutine> splits) {
     final exerciseName = _exerciseNameCtrl.text.trim();
-    if (exerciseName.isEmpty) return;
-
     final selection = _resolveActiveSplitSelection(splits);
     final isCreatingSplit = selection == _createSplitOption;
-    if (isCreatingSplit && _newSplitCtrl.text.trim().isEmpty) return;
+    final splitName = _newSplitCtrl.text.trim();
+
+    String? splitErr;
+    String? exErr;
+    if (isCreatingSplit && splitName.isEmpty) {
+      splitErr = 'Enter a split name';
+    }
+    if (exerciseName.isEmpty) {
+      exErr = 'Enter an exercise name';
+    }
+    if (splitErr != null || exErr != null) {
+      setState(() {
+        _newSplitError = splitErr;
+        _exerciseNameError = exErr;
+      });
+      return;
+    }
 
     final String resolvedTargetLabel;
     if (_targetType == WorkoutTargetType.duration) {
@@ -110,6 +126,8 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
     _setsCtrl.text = '3';
     _repsCtrl.text = '12';
     setState(() {
+      _newSplitError = null;
+      _exerciseNameError = null;
       _targetDuration = const Duration(seconds: 45);
       _newSplitWeekdays
         ..clear()
@@ -849,10 +867,19 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
                                             const SizedBox(height: 4),
                                             TextField(
                                               controller: _newSplitCtrl,
-                                              decoration: const InputDecoration(
+                                              onChanged: (_) {
+                                                if (_newSplitError != null) {
+                                                  setState(
+                                                    () => _newSplitError = null,
+                                                  );
+                                                }
+                                              },
+                                              decoration: InputDecoration(
                                                 hintText: 'e.g., Leg Day',
+                                                errorText: _newSplitError,
                                                 isDense: true,
-                                                border: OutlineInputBorder(),
+                                                border:
+                                                    const OutlineInputBorder(),
                                               ),
                                             ),
                                             const SizedBox(height: 12),
@@ -893,11 +920,19 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
                                     const SizedBox(height: 4),
                                     TextField(
                                       controller: _exerciseNameCtrl,
-                                      decoration: const InputDecoration(
+                                      onChanged: (_) {
+                                        if (_exerciseNameError != null) {
+                                          setState(
+                                            () => _exerciseNameError = null,
+                                          );
+                                        }
+                                      },
+                                      decoration: InputDecoration(
                                         hintText:
                                             'e.g., Incline Dumbbell Press',
+                                        errorText: _exerciseNameError,
                                         isDense: true,
-                                        border: OutlineInputBorder(),
+                                        border: const OutlineInputBorder(),
                                       ),
                                     ),
                                     const SizedBox(height: 12),
@@ -1036,7 +1071,17 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
                           ),
 
                           // Workout Split Cards
-                          for (int i = 0; i < vm.workouts.length; i++) ...[
+                          if (vm.workouts.isEmpty)
+                            HomeBaseCard(
+                              child: Text(
+                                'No workout splits yet · Tap New Workout to create your first split',
+                                style: HomeBaseTypography.bodyMd(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            )
+                          else
+                            for (int i = 0; i < vm.workouts.length; i++) ...[
                             if (i > 0)
                               const SizedBox(height: AppTokens.cardGap),
                             _WorkoutSplitCard(
@@ -2096,56 +2141,136 @@ class _ActiveWorkoutScreenState extends State<_ActiveWorkoutScreen> {
                                   caption: modeCaption,
                                 ),
                                 const SizedBox(height: 28),
-                                Semantics(
-                                  button: true,
-                                  toggled: _keepDisplayOn,
-                                  label: 'Keep Display On',
-                                  child: Material(
-                                    color: _keepDisplayOn
-                                        ? hb.surfaceVariantTint
-                                        : colors.surfaceContainerLowest,
-                                    shape: StadiumBorder(
-                                      side: BorderSide(
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  spacing: 10,
+                                  runSpacing: 10,
+                                  children: [
+                                    Semantics(
+                                      button: true,
+                                      toggled: _keepDisplayOn,
+                                      label: 'Keep Display On',
+                                      child: Material(
                                         color: _keepDisplayOn
-                                            ? colors.primary
-                                            : colors.outlineVariant,
+                                            ? hb.surfaceVariantTint
+                                            : colors.surfaceContainerLowest,
+                                        shape: StadiumBorder(
+                                          side: BorderSide(
+                                            color: _keepDisplayOn
+                                                ? colors.primary
+                                                : colors.outlineVariant,
+                                          ),
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: InkWell(
+                                          key: const Key(
+                                            'keep-display-on-button',
+                                          ),
+                                          onTap: _toggleKeepDisplayOn,
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 16,
+                                              vertical: 10,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  _keepDisplayOn
+                                                      ? Icons.light_mode
+                                                      : Icons
+                                                            .light_mode_outlined,
+                                                  size: 18,
+                                                  color: _keepDisplayOn
+                                                      ? colors.primary
+                                                      : colors.onSurfaceVariant,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  'Keep Display On',
+                                                  style:
+                                                      HomeBaseTypography.labelMd(
+                                                        color: _keepDisplayOn
+                                                            ? colors.primary
+                                                            : colors
+                                                                  .onSurfaceVariant,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: InkWell(
-                                      key: const Key('keep-display-on-button'),
-                                      onTap: _toggleKeepDisplayOn,
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                          vertical: 10,
+                                    Semantics(
+                                      button: true,
+                                      toggled: widget.viewModel.chimeEnabled,
+                                      label: 'Chime on finish',
+                                      child: Material(
+                                        color: widget.viewModel.chimeEnabled
+                                            ? hb.surfaceVariantTint
+                                            : colors.surfaceContainerLowest,
+                                        shape: StadiumBorder(
+                                          side: BorderSide(
+                                            color: widget.viewModel.chimeEnabled
+                                                ? colors.primary
+                                                : colors.outlineVariant,
+                                          ),
                                         ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              _keepDisplayOn
-                                                  ? Icons.light_mode
-                                                  : Icons.light_mode_outlined,
-                                              size: 18,
-                                              color: _keepDisplayOn
-                                                  ? colors.primary
-                                                  : colors.onSurfaceVariant,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              'Keep Display On',
-                                              style: HomeBaseTypography.labelMd(
-                                                color: _keepDisplayOn
-                                                    ? colors.primary
-                                                    : colors.onSurfaceVariant,
+                                        clipBehavior: Clip.antiAlias,
+                                        child: InkWell(
+                                          key: const Key(
+                                            'workout-chime-toggle-button',
+                                          ),
+                                          onTap: () =>
+                                              widget.viewModel.setChimeEnabled(
+                                                !widget.viewModel.chimeEnabled,
                                               ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 16,
+                                              vertical: 10,
                                             ),
-                                          ],
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  widget.viewModel.chimeEnabled
+                                                      ? Icons
+                                                            .notifications_active_outlined
+                                                      : Icons
+                                                            .notifications_off_outlined,
+                                                  size: 18,
+                                                  color:
+                                                      widget
+                                                          .viewModel
+                                                          .chimeEnabled
+                                                      ? colors.primary
+                                                      : colors.onSurfaceVariant,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  widget.viewModel.chimeEnabled
+                                                      ? 'Chime On'
+                                                      : 'Chime Off',
+                                                  style:
+                                                      HomeBaseTypography.labelMd(
+                                                        color:
+                                                            widget
+                                                                .viewModel
+                                                                .chimeEnabled
+                                                            ? colors.primary
+                                                            : colors
+                                                                  .onSurfaceVariant,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ] else
                                 _SetsWorkoutPanel(
@@ -2766,6 +2891,7 @@ class _EditSplitDialogState extends State<_EditSplitDialog> {
   late final TextEditingController _nameCtrl;
   late final Set<int> _selectedWeekdays;
   late final List<WorkoutExercise> _exercisesDraft;
+  String? _nameError;
 
   @override
   void initState() {
@@ -2795,7 +2921,10 @@ class _EditSplitDialogState extends State<_EditSplitDialog> {
 
   void _save() {
     final cleanName = _nameCtrl.text.trim();
-    if (cleanName.isEmpty) return;
+    if (cleanName.isEmpty) {
+      setState(() => _nameError = 'Enter a split name');
+      return;
+    }
     final days = _selectedWeekdays.toList()..sort();
     Navigator.of(context).pop((
       name: cleanName,
@@ -2860,9 +2989,13 @@ class _EditSplitDialogState extends State<_EditSplitDialog> {
             TextField(
               key: const Key('edit-split-name-input'),
               controller: _nameCtrl,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
+                errorText: _nameError,
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
@@ -3061,9 +3194,14 @@ class _EditWorkoutDialogState extends State<_EditWorkoutDialog> {
     }
   }
 
+  String? _nameError;
+
   void _save() {
     final cleanName = _nameCtrl.text.trim();
-    if (cleanName.isEmpty) return;
+    if (cleanName.isEmpty) {
+      setState(() => _nameError = 'Enter an exercise name');
+      return;
+    }
 
     final String resolvedTarget;
     if (_targetType == WorkoutTargetType.duration) {
@@ -3136,9 +3274,13 @@ class _EditWorkoutDialogState extends State<_EditWorkoutDialog> {
             TextField(
               key: const Key('edit-workout-name-input'),
               controller: _nameCtrl,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
+                errorText: _nameError,
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
