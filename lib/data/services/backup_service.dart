@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../domain/models/app_settings.dart';
 import '../../domain/models/pomodoro_models.dart';
 import '../database/app_database.dart' as db;
+import '../repositories/expense_repository.dart';
 import '../repositories/pomodoro_repository.dart';
 import '../repositories/settings_repository.dart';
 
@@ -198,9 +199,12 @@ class BackupService {
   }
 
   Future<void> importBackupJson(String rawJson) async {
+    final normalizedJson = rawJson.startsWith('\uFEFF')
+        ? rawJson.substring(1)
+        : rawJson;
     final Object? decoded;
     try {
-      decoded = jsonDecode(rawJson);
+      decoded = jsonDecode(normalizedJson);
     } catch (_) {
       throw const FormatException('Invalid JSON format.');
     }
@@ -292,7 +296,7 @@ class BackupService {
         id: _reqString(m, 'id'),
         name: _reqString(m, 'name'),
         limitAmount: _reqDouble(m, 'limitAmount'),
-        categoryFilter: Value(m['categoryFilter'] as String?),
+        categoryFilter: Value(_parseBudgetCategoryFilter(m)),
         sortOrder: _optInt(m, 'sortOrder', 0),
       );
     });
@@ -488,6 +492,29 @@ class BackupService {
       linkedTaskBadge: (map['linkedTaskBadge'] as String?) ?? '0/4',
       linkedTaskType: linkedType,
     );
+  }
+
+  String? _parseBudgetCategoryFilter(Map<String, dynamic> m) {
+    final rawFilter = m['categoryFilter'];
+    if (rawFilter is String) {
+      return ExpenseRepository.encodeCategoryFilter(
+        ExpenseRepository.decodeCategoryFilter(rawFilter),
+      );
+    }
+    if (rawFilter is List) {
+      return ExpenseRepository.encodeCategoryFilter([
+        for (final item in rawFilter)
+          if (item is String) item,
+      ]);
+    }
+    final rawCategories = m['categories'];
+    if (rawCategories is List) {
+      return ExpenseRepository.encodeCategoryFilter([
+        for (final item in rawCategories)
+          if (item is String) item,
+      ]);
+    }
+    return null;
   }
 
   List<T> _parseList<T>(

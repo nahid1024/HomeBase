@@ -390,10 +390,104 @@ class SettingsView extends StatelessWidget {
     }
   }
 
-  Future<void> _showExportDialog(BuildContext context) async {
-    final jsonText = await onExportBackup();
+  Future<void> _exportBackupToFile(BuildContext context) async {
+    final String jsonText;
+    try {
+      jsonText = await onExportBackup();
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text('Failed to create backup'),
+            ),
+          );
+      }
+      return;
+    }
+
+    final timestamp = DateTime.now()
+        .toIso8601String()
+        .replaceAll(':', '-')
+        .split('.')
+        .first;
+    final fileName = 'homebase-backup-$timestamp.json';
+    final bool? saved;
+    try {
+      saved = await BackupFileChannel.saveBackupFile(
+        fileName: fileName,
+        content: jsonText,
+      );
+    } on PlatformException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text(e.message ?? 'Failed to save backup file'),
+            ),
+          );
+      }
+      return;
+    }
     if (!context.mounted) return;
-    await showHomeBaseDialog<void>(
+    if (saved == true) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('Backup file saved'),
+          ),
+        );
+    } else if (saved == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('File saving is unavailable on this device'),
+          ),
+        );
+    }
+  }
+
+  Future<void> _importBackupFromFile(BuildContext context) async {
+    final ({bool supported, String? content}) picked;
+    try {
+      picked = await BackupFileChannel.pickBackupFile();
+    } on PlatformException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text(e.message ?? 'Failed to read backup file'),
+            ),
+          );
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    if (!picked.supported) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('File picker is unavailable on this device'),
+          ),
+        );
+      return;
+    }
+    final content = picked.content;
+    if (content == null) return;
+
+    final confirmed = await showHomeBaseDialog<bool>(
       context: context,
       builder: (dialogContext) {
         final colors = dialogContext.colors;
@@ -404,87 +498,54 @@ class SettingsView extends StatelessWidget {
             side: BorderSide(color: colors.outlineVariant),
           ),
           title: Text(
-            'Full Backup JSON',
+            'Restore Backup?',
             style: HomeBaseTypography.titleLg(color: colors.onSurface),
           ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 280),
-            child: SingleChildScrollView(
-              child: SelectableText(
-                jsonText,
-                style: HomeBaseTypography.monoSm(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ),
+          content: Text(
+            'Restore data from the selected backup file? This replaces all current data.',
+            style: HomeBaseTypography.bodyMd(color: colors.onSurfaceVariant),
           ),
           actions: [
             TextButton(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: jsonText));
-                if (dialogContext.mounted) {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    const SnackBar(
-                      behavior: SnackBarBehavior.floating,
-                      content: Text('Backup JSON copied to clipboard'),
-                    ),
-                  );
-                }
-              },
-              child: const Text('Copy JSON'),
-            ),
-            TextButton(
-              onPressed: () async {
-                final timestamp = DateTime.now()
-                    .toIso8601String()
-                    .replaceAll(':', '-')
-                    .split('.')
-                    .first;
-                final saved = await BackupFileChannel.saveBackupFile(
-                  fileName: 'homebase-backup-$timestamp.json',
-                  content: jsonText,
-                );
-                if (!dialogContext.mounted) return;
-                if (saved == true) {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    const SnackBar(
-                      behavior: SnackBarBehavior.floating,
-                      content: Text('Backup file saved'),
-                    ),
-                  );
-                } else if (saved == null) {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    const SnackBar(
-                      behavior: SnackBarBehavior.floating,
-                      content: Text('File saving unavailable — use Copy JSON'),
-                    ),
-                  );
-                }
-              },
-              child: const Text('Save File'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Done'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Restore'),
             ),
           ],
         );
       },
     );
-  }
+    if (confirmed != true || !context.mounted) return;
 
-  Future<void> _showImportDialog(BuildContext context) async {
-    final restored = await showHomeBaseDialog<bool>(
-      context: context,
-      builder: (_) => _ImportBackupDialog(onImportBackup: onImportBackup),
-    );
-    if (restored == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Backup restored successfully'),
-        ),
-      );
+    try {
+      await onImportBackup(content);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text('Backup restored successfully'),
+            ),
+          );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        final message = e is FormatException
+            ? e.message
+            : 'Failed to restore backup.';
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text(message),
+            ),
+          );
+      }
     }
   }
 
@@ -1025,7 +1086,8 @@ class SettingsView extends StatelessWidget {
                             children: [
                               Expanded(
                                 child: OutlinedButton(
-                                  onPressed: () => _showExportDialog(context),
+                                  onPressed: () =>
+                                      _exportBackupToFile(context),
                                   style: OutlinedButton.styleFrom(
                                     backgroundColor:
                                         colors.surfaceContainerLowest,
@@ -1048,7 +1110,8 @@ class SettingsView extends StatelessWidget {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: OutlinedButton(
-                                  onPressed: () => _showImportDialog(context),
+                                  onPressed: () =>
+                                      _importBackupFromFile(context),
                                   style: OutlinedButton.styleFrom(
                                     backgroundColor:
                                         colors.surfaceContainerLowest,
@@ -1202,132 +1265,6 @@ class _AppearanceModeSwitcher extends StatelessWidget {
           );
         },
       ),
-    );
-  }
-}
-
-class _ImportBackupDialog extends StatefulWidget {
-  const _ImportBackupDialog({required this.onImportBackup});
-
-  final Future<void> Function(String json) onImportBackup;
-
-  @override
-  State<_ImportBackupDialog> createState() => _ImportBackupDialogState();
-}
-
-class _ImportBackupDialogState extends State<_ImportBackupDialog> {
-  final TextEditingController _controller = TextEditingController();
-  String? _errorText;
-  bool _isImporting = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickFile() async {
-    final picked = await BackupFileChannel.pickBackupFile();
-    if (!mounted) return;
-    if (!picked.supported) {
-      setState(() {
-        _errorText = 'File picker unavailable — paste JSON below.';
-      });
-      return;
-    }
-    if (picked.content != null) {
-      setState(() {
-        _controller.text = picked.content!;
-        _errorText = null;
-      });
-    }
-  }
-
-  Future<void> _restore() async {
-    final raw = _controller.text.trim();
-    if (raw.isEmpty) {
-      setState(() {
-        _errorText = 'Paste or pick backup JSON first.';
-      });
-      return;
-    }
-    setState(() {
-      _isImporting = true;
-      _errorText = null;
-    });
-    try {
-      await widget.onImportBackup(raw);
-      if (mounted) {
-        Navigator.of(context).pop(true);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isImporting = false;
-          _errorText = e is FormatException
-              ? e.message
-              : 'Failed to restore backup.';
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return AlertDialog(
-      backgroundColor: colors.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      title: Text(
-        'Restore Backup',
-        style: HomeBaseTypography.titleLg(color: colors.onSurface),
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Pick a HomeBase backup JSON file or paste backup JSON below. This replaces all current data.',
-              style: HomeBaseTypography.bodyMd(color: colors.onSurfaceVariant),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _isImporting ? null : _pickFile,
-              icon: const Icon(Icons.upload_file_outlined, size: 18),
-              label: const Text('Pick JSON File'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('import-backup-json-input'),
-              controller: _controller,
-              minLines: 4,
-              maxLines: 8,
-              style: HomeBaseTypography.monoSm(color: colors.onSurface),
-              decoration: InputDecoration(
-                hintText: 'Paste HomeBase backup JSON here...',
-                border: const OutlineInputBorder(),
-                errorText: _errorText,
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _isImporting
-              ? null
-              : () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _isImporting ? null : _restore,
-          child: Text(_isImporting ? 'Restoring...' : 'Restore'),
-        ),
-      ],
     );
   }
 }

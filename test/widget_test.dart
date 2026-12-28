@@ -1,4 +1,7 @@
-import 'package:drift/drift.dart';
+import 'dart:convert';
+
+import 'package:drift/drift.dart' hide isNotNull;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:homebase/app.dart';
@@ -281,14 +284,25 @@ void main() {
     expect(find.text('Free Focus'), findsOneWidget);
     expect(find.text('Edit Timers'), findsOneWidget);
 
-    // Pick task from Focusing On bottom sheet
+    // Pick task from Focusing On bottom sheet, while Free Focus remains available
     await tester.ensureVisible(find.text('Free Focus'));
     await tester.tap(find.text('Free Focus'));
     await tester.pumpAndSettle();
+    expect(find.text('Free Focus'), findsWidgets);
     expect(find.text('TO-DO LIST'), findsOneWidget);
     await tester.tap(find.text('Pack gym bag'));
     await tester.pumpAndSettle();
     expect(find.text('Pack gym bag'), findsOneWidget);
+
+    // Reopen Focusing On sheet -> Free Focus is still present and selectable
+    await tester.ensureVisible(find.text('Pack gym bag'));
+    await tester.tap(find.text('Pack gym bag'));
+    await tester.pumpAndSettle();
+    expect(find.text('Free Focus'), findsOneWidget);
+    expect(find.text('TO-DO LIST'), findsOneWidget);
+    await tester.tap(find.text('Free Focus'));
+    await tester.pumpAndSettle();
+    expect(find.text('Free Focus'), findsOneWidget);
 
     // Edit timers dialog updates Focus 25m -> 30m
     await tester.ensureVisible(find.byKey(const Key('edit-timers-button')));
@@ -385,22 +399,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('৳12,000.00'), findsOneWidget);
 
-    // Add a budget
+    // Add a multi-category budget and create a custom category directly in the dialog
     await tester.tap(find.text('New Budget'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('budget-name-input')),
-      'Monthly Spend',
+      'Home Essentials',
     );
     await tester.enterText(
       find.byKey(const Key('budget-limit-input')),
       '5000',
     );
+    await tester.tap(find.byKey(const Key('budget-add-category-chip')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('new-category-name-input')),
+      'Utilities',
+    );
+    await tester.tap(find.text('Add').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('budget-category-chip-Utilities')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('budget-category-chip-Groceries')));
+    await tester.pumpAndSettle();
+    expect(find.text('2 selected'), findsOneWidget);
     await tester.tap(find.text('Create Budget'));
     await tester.pumpAndSettle();
-    expect(find.text('Monthly Spend'), findsOneWidget);
+    expect(find.text('Home Essentials'), findsOneWidget);
+    expect(
+      find.textContaining('Categories · Groceries, Utilities'),
+      findsOneWidget,
+    );
 
-    // Log expense of 250
+    // Tapping budget card does NOT open any transaction drawer
+    await tester.tap(find.text('Home Essentials'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tx-title-input')), findsNothing);
+    expect(find.text('Add Expense'), findsNothing);
+
+    // Long-pressing budget card still opens budget actions dialog
+    await tester.longPress(find.text('Home Essentials'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Budget'), findsOneWidget);
+    expect(find.text('Delete Budget'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // Log expense of 250 in Groceries and 150 in Utilities -> both count toward budget
     await tester.ensureVisible(find.byKey(const Key('add-transaction-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-transaction-button')));
@@ -415,8 +459,26 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.byKey(const Key('add-transaction-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-transaction-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('tx-title-input')),
+      'Electric Bill',
+    );
+    await tester.enterText(find.byKey(const Key('tx-amount-input')), '150');
+    await tester.tap(find.text('Utilities').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
     expect(find.text('Shwapno Super Shop'), findsOneWidget);
-    expect(find.text('৳11,750.00'), findsOneWidget);
+    expect(find.text('Electric Bill'), findsOneWidget);
+    expect(find.text('৳400 spent'), findsOneWidget);
+    expect(find.text('৳11,600.00'), findsOneWidget);
 
     // Transfer 1000 from Checking -> Cash
     await tester.ensureVisible(find.text('Checking'));
@@ -434,7 +496,7 @@ void main() {
     await tester.tap(find.byKey(const Key('transfer-funds-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('৳11,750.00'), findsOneWidget);
+    expect(find.text('৳11,600.00'), findsOneWidget);
     await tester.ensureVisible(find.text('Transfers'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Transfers'));
@@ -550,27 +612,51 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Toggle 24-hour clock'));
     await tester.pumpAndSettle();
 
-    // Export backup JSON dialog
+    const backupChannel = MethodChannel('com.homebase.homebase/backup');
+    String? savedFileName;
+    String? savedContent;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(backupChannel, (call) async {
+      if (call.method == 'saveBackupFile') {
+        final args = Map<Object?, Object?>.from(call.arguments as Map);
+        savedFileName = args['fileName'] as String?;
+        savedContent = args['content'] as String?;
+        return true;
+      }
+      if (call.method == 'pickBackupFile') {
+        return null;
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(backupChannel, null);
+    });
+
+    // Export backup directly to JSON file without displaying raw JSON dialog
     await tester.ensureVisible(find.text('Export Backup'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Export Backup'));
     await tester.pumpAndSettle();
-    expect(find.text('Full Backup JSON'), findsOneWidget);
-    expect(find.text('Copy JSON'), findsOneWidget);
-    expect(find.text('Save File'), findsOneWidget);
-    await tester.tap(find.text('Done'));
-    await tester.pumpAndSettle();
+    expect(find.text('Full Backup JSON'), findsNothing);
+    expect(find.text('Copy JSON'), findsNothing);
+    expect(savedFileName, endsWith('.json'));
+    expect(savedContent, isNotNull);
+    final exportedMap = jsonDecode(savedContent!) as Map<String, dynamic>;
+    expect(exportedMap['app'], 'HomeBase');
+    expect(find.text('Backup file saved'), findsOneWidget);
 
-    // Import dialog validates empty/invalid input cleanly
+    // Import backup picks file directly without showing JSON input dialog
     await tester.ensureVisible(find.text('Import Backup'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Import Backup'));
     await tester.pumpAndSettle();
-    expect(find.text('Restore Backup'), findsOneWidget);
-    await tester.tap(find.text('Restore'));
-    await tester.pumpAndSettle();
-    expect(find.text('Paste or pick backup JSON first.'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
+    expect(find.byKey(const Key('import-backup-json-input')), findsNothing);
+
+    // Dismiss snackbar before tapping Reset Data at the bottom of the screen
+    ScaffoldMessenger.of(
+      tester.element(find.text('Reset Data')),
+    ).hideCurrentSnackBar();
     await tester.pumpAndSettle();
 
     // Reset Data wipes to blank slate
@@ -619,15 +705,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(vms.myDay.todos, isEmpty);
 
+    const backupChannel = MethodChannel('com.homebase.homebase/backup');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(backupChannel, (call) async {
+      if (call.method == 'pickBackupFile') {
+        return backupJson;
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(backupChannel, null);
+    });
+
     await openDrawerAndTap(tester, 'Settings');
     await tester.ensureVisible(find.text('Import Backup'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Import Backup'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('import-backup-json-input')),
-      backupJson,
-    );
+    expect(find.byKey(const Key('import-backup-json-input')), findsNothing);
+    expect(find.text('Restore Backup?'), findsOneWidget);
     await tester.tap(find.text('Restore'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();

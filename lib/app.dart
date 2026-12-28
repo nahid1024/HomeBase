@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'data/homebase_dependencies.dart';
 import 'domain/models/app_destination.dart';
 import 'ui/core/motion/app_motion.dart';
+import 'ui/core/theme/app_themes.dart';
+import 'ui/core/widgets/homebase_logo.dart';
 import 'ui/features/expenses/view_models/expense_view_model.dart';
 import 'ui/features/myday/view_models/myday_view_model.dart';
 import 'ui/features/pomodoro/view_models/pomodoro_view_model.dart';
@@ -157,7 +159,10 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Widget _buildDestinationRoute(AppDestination destination) {
+  Widget _buildDestinationRoute(
+    AppDestination destination, {
+    int entranceEpoch = 0,
+  }) {
     return HomeBasePageScaffold(
       destination: destination,
       settingsViewModel: _settingsViewModel,
@@ -166,6 +171,7 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
       expenseViewModel: _expenseViewModel,
       workoutViewModel: _workoutViewModel,
       dependencies: widget.dependencies,
+      entranceEpoch: entranceEpoch,
       onNavigate: _navigateTo,
     );
   }
@@ -205,7 +211,124 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
           themeMode: _settingsViewModel.settings.themeMode,
           themeAnimationDuration: AppMotion.themeChange,
           themeAnimationCurve: AppMotion.emphasizedDecelerate,
-          home: _buildDestinationRoute(AppDestination.homepage),
+          home: _AppLaunchReveal(
+            child: _buildDestinationRoute(
+              AppDestination.homepage,
+              entranceEpoch: 1,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AppLaunchReveal extends StatefulWidget {
+  const _AppLaunchReveal({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_AppLaunchReveal> createState() => _AppLaunchRevealState();
+}
+
+class _AppLaunchRevealState extends State<_AppLaunchReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final CurvedAnimation _contentCurve;
+  late final CurvedAnimation _veilCurve;
+  bool _didStart = false;
+  bool _didPrecache = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 620),
+    );
+    _contentCurve = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.12, 0.72, curve: AppMotion.emphasizedDecelerate),
+    );
+    _veilCurve = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 0.45, curve: Curves.easeOutCubic),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_didPrecache) {
+      _didPrecache = true;
+      unawaited(
+        precacheImage(
+          const AssetImage('assets/images/homebase_logo.png'),
+          context,
+        ).catchError((_) {}),
+      );
+    }
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    if (reducedMotion) {
+      _controller.value = 1.0;
+      _didStart = true;
+    } else if (!_didStart) {
+      _didStart = true;
+      _controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _veilCurve.dispose();
+    _contentCurve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return widget.child;
+    }
+    final surfaceColor = context.colors.surface;
+
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        final contentT = _contentCurve.value.clamp(0.0, 1.0);
+        final veilT = _veilCurve.value.clamp(0.0, 1.0);
+        final showVeil = _controller.value < 0.45 && !_controller.isCompleted;
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Opacity(
+              opacity: contentT,
+              child: Transform.scale(
+                scale: 0.985 + 0.015 * contentT,
+                child: child,
+              ),
+            ),
+            if (showVeil)
+              IgnorePointer(
+                ignoring: true,
+                child: Opacity(
+                  opacity: (1.0 - veilT).clamp(0.0, 1.0),
+                  child: ColoredBox(
+                    color: surfaceColor,
+                    child: Center(
+                      child: Transform.scale(
+                        scale: 1.0 + 0.05 * veilT,
+                        child: const HomeBaseLogo(size: 72),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         );
       },
     );

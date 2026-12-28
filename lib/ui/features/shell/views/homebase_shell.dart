@@ -29,6 +29,7 @@ class HomeBasePageScaffold extends StatelessWidget {
     required this.workoutViewModel,
     required this.onNavigate,
     this.dependencies,
+    this.entranceEpoch = 0,
   });
 
   final AppDestination destination;
@@ -38,6 +39,7 @@ class HomeBasePageScaffold extends StatelessWidget {
   final ExpenseViewModel expenseViewModel;
   final WorkoutViewModel workoutViewModel;
   final HomeBaseDependencies? dependencies;
+  final int entranceEpoch;
   final void Function(AppDestination target, {required AppDestination from})
   onNavigate;
 
@@ -114,6 +116,7 @@ class HomeBasePageScaffold extends StatelessWidget {
         workoutViewModel: workoutViewModel,
         settingsViewModel: settingsViewModel,
         onNavigate: (target) => onNavigate(target, from: destination),
+        entranceEpoch: entranceEpoch,
       ),
       AppDestination.myDay => MyDayView(
         viewModel: myDayViewModel,

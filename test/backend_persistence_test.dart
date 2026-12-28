@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homebase/data/database/app_database.dart' show AppDatabase;
 import 'package:homebase/data/homebase_dependencies.dart';
+import 'package:homebase/data/repositories/expense_repository.dart';
 import 'package:homebase/domain/models/pomodoro_models.dart';
 import 'package:homebase/domain/models/workout_models.dart';
 import 'package:homebase/ui/core/theme/app_themes.dart';
@@ -197,7 +198,12 @@ void main() {
     vm.addBudget(
       name: 'Food',
       limit: 2000,
-      categoryFilter: 'Dining',
+      categories: ['Dining'],
+    );
+    vm.addBudget(
+      name: 'Food & Groceries',
+      limit: 3000,
+      categories: ['Dining', 'Groceries'],
     );
 
     vm.addTransaction(
@@ -212,17 +218,25 @@ void main() {
       category: 'Groceries',
       accountName: 'Checking',
     );
+    vm.addTransaction(
+      title: 'Cab Ride',
+      amount: 200,
+      category: 'Transport',
+      accountName: 'Cash',
+    );
 
-    expect(vm.netBalance, 10500);
-    expect(vm.budgets[0].spent, 1500);
+    expect(vm.netBalance, 10300);
+    expect(vm.budgets[0].spent, 1700);
     expect(vm.budgets[1].spent, 300);
+    expect(vm.budgets[2].spent, 1500);
+    expect(vm.budgets[2].subtitle, endsWith('Categories · Dining, Groceries'));
 
-    // Edit Food budget categoryFilter to Groceries -> immediately recalculates spent.
+    // Edit Food budget categories to Groceries -> immediately recalculates spent.
     vm.updateBudget(
       budgetId: vm.budgets[1].id,
       name: 'Groceries Budget',
       limit: 2500,
-      categoryFilter: 'Groceries',
+      categories: ['Groceries'],
     );
     expect(vm.budgets[1].spent, 1200);
 
@@ -235,18 +249,18 @@ void main() {
       amount: 1000,
     );
     expect(err, isNull);
-    expect(vm.netBalance, 10500);
+    expect(vm.netBalance, 10300);
     expect(
       vm.accounts.firstWhere((a) => a.name == 'Checking').balance,
       7800,
     );
-    expect(vm.accounts.firstWhere((a) => a.name == 'Cash').balance, 2700);
+    expect(vm.accounts.firstWhere((a) => a.name == 'Cash').balance, 2500);
 
     // Delete Cash account -> preserves Coffee transaction & monthly budget spend.
     vm.deleteAccount(cashId);
     expect(vm.accounts.length, 1);
     expect(vm.filteredTransactions.any((t) => t.title == 'Coffee'), isTrue);
-    expect(vm.budgets[0].spent, 1500);
+    expect(vm.budgets[0].spent, 1700);
 
     // Re-create account named 'Cash' and delete old orphaned 'Coffee' tx -> new Cash stays 500!
     vm.addAccount(name: 'Cash', initialBalance: 500);
@@ -256,12 +270,13 @@ void main() {
     expect(coffeeTx.accountId, isNull);
     vm.deleteTransaction(coffeeTx.id);
     expect(vm.accounts.firstWhere((a) => a.name == 'Cash').balance, 500);
-    expect(vm.budgets[0].spent, 1200);
+    expect(vm.budgets[0].spent, 1400);
+    expect(vm.budgets[2].spent, 1200);
 
     await vm.flush();
     vm.dispose();
 
-    // Reload from DB in next month -> monthly budgets roll over to 0 spent.
+    // Reload from DB in next month -> monthly budgets roll over to 0 spent & categories persist.
     fakeNow = DateTime(2027, 1, 1, 9, 0);
     final vmNextMonth = ExpenseViewModel(
       repository: deps.expenseRepository,
@@ -270,8 +285,25 @@ void main() {
     await vmNextMonth.init();
     expect(vmNextMonth.budgets[0].spent, 0);
     expect(vmNextMonth.budgets[1].spent, 0);
-    expect(vmNextMonth.filteredTransactions.length, 2);
+    expect(vmNextMonth.budgets[2].spent, 0);
+    expect(vmNextMonth.budgets[2].categories, ['Dining', 'Groceries']);
+    expect(vmNextMonth.filteredTransactions.length, 3);
     vmNextMonth.dispose();
+  });
+
+  test('ExpenseRepository decodes legacy single-category and JSON multi-category filters', () {
+    expect(ExpenseRepository.decodeCategoryFilter(null), isEmpty);
+    expect(ExpenseRepository.decodeCategoryFilter('  '), isEmpty);
+    expect(ExpenseRepository.decodeCategoryFilter('Dining'), ['Dining']);
+    expect(
+      ExpenseRepository.decodeCategoryFilter('["Groceries","Dining","Groceries"]'),
+      ['Groceries', 'Dining'],
+    );
+    expect(
+      ExpenseRepository.encodeCategoryFilter(['Groceries', 'Dining']),
+      '["Groceries","Dining"]',
+    );
+    expect(ExpenseRepository.encodeCategoryFilter(const []), isNull);
   });
 
   test('Workout Tracker computes completedToday, completedThisWeek, and streakDays dynamically', () async {
@@ -344,7 +376,11 @@ void main() {
     vms.myDay.addProfile('Weekend');
     vms.myDay.addTodo('Pack bag');
     vms.expense.addAccount(name: 'Wallet', initialBalance: 1500);
-    vms.expense.addBudget(name: 'Weekly', limit: 1000);
+    vms.expense.addBudget(
+      name: 'Weekly',
+      limit: 1000,
+      categories: ['Dining', 'Groceries'],
+    );
     vms.expense.addTransaction(
       title: 'Lunch',
       amount: 250,
@@ -396,7 +432,117 @@ void main() {
     expect(vms.expense.accounts.first.name, 'Wallet');
     expect(vms.expense.accounts.first.balance, 1250);
     expect(vms.expense.budgets.first.spent, 250);
+    expect(vms.expense.budgets.first.categories, ['Dining', 'Groceries']);
     expect(vms.workout.workouts.first.name, 'Upper');
+
+    vms.dispose();
+  });
+
+  test('BackupService preserves custom budget categories with BOM and restores legacy single-category budgets', () async {
+    final deps = await HomeBaseDependencies.inMemory();
+    addTearDown(deps.dispose);
+
+    final fakeNow = DateTime(2026, 12, 15, 12, 0);
+    final vms = await deps.createHydratedViewModels(nowProvider: () => fakeNow);
+
+    vms.expense.addAccount(name: 'Checking', initialBalance: 5000);
+    vms.expense.addCategory(isIncome: false, name: 'Utilities');
+    vms.expense.addBudget(
+      name: 'Bills & Food',
+      limit: 3000,
+      categories: ['Groceries', 'Utilities'],
+    );
+    vms.expense.addTransaction(
+      title: 'Market',
+      amount: 600,
+      category: 'Groceries',
+      accountName: 'Checking',
+    );
+    vms.expense.addTransaction(
+      title: 'Electric Bill',
+      amount: 900,
+      category: 'Utilities',
+      accountName: 'Checking',
+    );
+    vms.expense.addTransaction(
+      title: 'Bus',
+      amount: 100,
+      category: 'Transport',
+      accountName: 'Checking',
+    );
+    await vms.flushAll();
+
+    final exportedJson = await deps.backupService.exportBackupJson();
+    await deps.resetAll();
+    await vms.reloadAll();
+    expect(vms.expense.expenseCategories.contains('Utilities'), isFalse);
+    expect(vms.expense.budgets, isEmpty);
+
+    // Import with a leading UTF-8 BOM.
+    await deps.backupService.importBackupJson('\uFEFF$exportedJson');
+    await vms.reloadAll();
+
+    expect(vms.expense.expenseCategories, contains('Utilities'));
+    expect(vms.expense.budgets.length, 1);
+    expect(vms.expense.budgets.first.categories, ['Groceries', 'Utilities']);
+    expect(vms.expense.budgets.first.spent, 1500);
+
+    // Restore a legacy schema v1 backup where categoryFilter is a single string or null.
+    final legacyPayload = jsonDecode(exportedJson) as Map<String, dynamic>;
+    final legacyData = legacyPayload['data'] as Map<String, dynamic>;
+    legacyData['budgets'] = [
+      {
+        'id': 'bud-legacy-dining',
+        'name': 'Dining Legacy',
+        'limitAmount': 1000,
+        'categoryFilter': 'Dining',
+        'sortOrder': 0,
+      },
+      {
+        'id': 'bud-legacy-all',
+        'name': 'All Legacy',
+        'limitAmount': 4000,
+        'categoryFilter': null,
+        'sortOrder': 1,
+      },
+    ];
+    legacyData['expenseTransactions'] = [
+      {
+        'id': 'tx-legacy-1',
+        'title': 'Cafe',
+        'category': 'Dining',
+        'accountId': vms.expense.accounts.first.id,
+        'accountName': 'Checking',
+        'toAccountId': null,
+        'toAccountName': null,
+        'amount': 250,
+        'type': 'expense',
+        'iconKey': 'local_cafe',
+        'createdAt': fakeNow.toIso8601String(),
+      },
+      {
+        'id': 'tx-legacy-2',
+        'title': 'Mart',
+        'category': 'Groceries',
+        'accountId': vms.expense.accounts.first.id,
+        'accountName': 'Checking',
+        'toAccountId': null,
+        'toAccountName': null,
+        'amount': 500,
+        'type': 'expense',
+        'iconKey': 'shopping_bag',
+        'createdAt': fakeNow.toIso8601String(),
+      },
+    ];
+
+    await deps.backupService.importBackupJson(jsonEncode(legacyPayload));
+    await vms.reloadAll();
+
+    expect(vms.expense.budgets.length, 2);
+    expect(vms.expense.budgets[0].categories, ['Dining']);
+    expect(vms.expense.budgets[0].spent, 250);
+    expect(vms.expense.budgets[1].categories, isEmpty);
+    expect(vms.expense.budgets[1].spent, 750);
 
     vms.dispose();
   });

@@ -7,7 +7,9 @@ import android.content.pm.PackageManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import com.homebase.homebase.platform.HomeBaseCalendarReader
 import com.homebase.homebase.platform.HomeBaseChimePlayer
 import com.homebase.homebase.platform.HomeBaseDndManager
@@ -33,6 +35,22 @@ class MainActivity : FlutterActivity() {
 
     private var notificationsChannel: MethodChannel? = null
     private var pendingLaunchDestination: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.animate()
+                    .alpha(0f)
+                    .scaleX(1.04f)
+                    .scaleY(1.04f)
+                    .setDuration(300L)
+                    .setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f))
+                    .withEndAction { splashScreenView.remove() }
+                    .start()
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -92,7 +110,6 @@ class MainActivity : FlutterActivity() {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "*/*"
-                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
                     }
                     startActivityForResult(intent, REQUEST_OPEN_BACKUP)
                 }
@@ -393,7 +410,8 @@ class MainActivity : FlutterActivity() {
 
         try {
             if (requestCode == REQUEST_CREATE_BACKUP) {
-                contentResolver.openOutputStream(uri)?.use { out ->
+                (contentResolver.openOutputStream(uri, "wt")
+                    ?: contentResolver.openOutputStream(uri))?.use { out ->
                     out.write((contentToWrite ?: "").toByteArray(Charsets.UTF_8))
                 } ?: throw IllegalStateException("Unable to open output stream")
                 result.success(true)

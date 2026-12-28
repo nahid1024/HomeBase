@@ -122,8 +122,8 @@ class HomeBaseAnimatedText extends StatelessWidget {
   }
 }
 
-/// Lightweight pass-through wrapper so native MaterialPageRoute transitions stay crisp.
-class HomeBaseStaggeredEntrance extends StatelessWidget {
+/// Calm staggered card reveal used during initial app launch (`epoch > 0`).
+class HomeBaseStaggeredEntrance extends StatefulWidget {
   const HomeBaseStaggeredEntrance({
     super.key,
     required this.index,
@@ -136,5 +136,104 @@ class HomeBaseStaggeredEntrance extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => child;
+  State<HomeBaseStaggeredEntrance> createState() =>
+      _HomeBaseStaggeredEntranceState();
+}
+
+class _HomeBaseStaggeredEntranceState extends State<HomeBaseStaggeredEntrance>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late CurvedAnimation _curved;
+  bool _started = false;
+
+  void _configureAnimation() {
+    final delayMs = 100 + widget.index.clamp(0, 12) * 55;
+    const itemMs = 440;
+    final totalMs = delayMs + itemMs;
+    _controller = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: totalMs),
+    );
+    _curved = CurvedAnimation(
+      parent: _controller,
+      curve: Interval(
+        delayMs / totalMs,
+        1.0,
+        curve: AppMotion.emphasizedDecelerate,
+      ),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _configureAnimation();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    if (widget.epoch <= 0 || reducedMotion) {
+      _controller.value = 1.0;
+      _started = true;
+    } else if (!_started) {
+      _started = true;
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeBaseStaggeredEntrance oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index) {
+      final delayMs = 100 + widget.index.clamp(0, 12) * 55;
+      const itemMs = 440;
+      final totalMs = delayMs + itemMs;
+      _controller.duration = Duration(milliseconds: totalMs);
+      _curved.dispose();
+      _curved = CurvedAnimation(
+        parent: _controller,
+        curve: Interval(
+          delayMs / totalMs,
+          1.0,
+          curve: AppMotion.emphasizedDecelerate,
+        ),
+      );
+    }
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    if (widget.epoch <= 0 || reducedMotion) {
+      _controller.value = 1.0;
+    } else if (widget.epoch != oldWidget.epoch) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.epoch <= 0 || MediaQuery.disableAnimationsOf(context)) {
+      return widget.child;
+    }
+    return AnimatedBuilder(
+      animation: _curved,
+      child: widget.child,
+      builder: (context, child) {
+        final t = _curved.value.clamp(0.0, 1.0);
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 18 * (1 - t)),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
 }
