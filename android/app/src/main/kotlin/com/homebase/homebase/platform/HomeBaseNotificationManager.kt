@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import com.homebase.homebase.MainActivity
 import com.homebase.homebase.R
 import org.json.JSONObject
@@ -43,6 +44,18 @@ object HomeBaseNotificationManager {
             PackageManager.PERMISSION_GRANTED
     }
 
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return am.canScheduleExactAlarms()
+    }
+
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -53,6 +66,8 @@ object HomeBaseNotificationManager {
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "Scheduled reminders for MyDay to-dos"
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
         val ongoingChannel = NotificationChannel(
@@ -88,11 +103,11 @@ object HomeBaseNotificationManager {
         id: String,
         title: String,
         triggerAtMillis: Long,
-    ) {
+    ): Boolean {
         ensureChannels(context)
         if (triggerAtMillis <= System.currentTimeMillis()) {
             cancelTodoReminder(context, id)
-            return
+            return true
         }
 
         val prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
@@ -104,12 +119,13 @@ object HomeBaseNotificationManager {
                 put("triggerAtMillis", triggerAtMillis)
             },
         )
-        prefs.edit().putString(KEY_TODOS_JSON, map.toString()).apply()
+        prefs.edit().putString(KEY_TODOS_JSON, map.toString()).commit()
 
-        scheduleAlarm(
+        return scheduleAlarm(
             context = context,
             requestCode = todoRequestCode(id),
             triggerAtMillis = triggerAtMillis,
+            showDestination = "myDay",
             intent = Intent(context, HomeBaseAlarmReceiver::class.java).apply {
                 action = ACTION_TODO_REMINDER
                 putExtra(EXTRA_TODO_ID, id)
@@ -123,7 +139,7 @@ object HomeBaseNotificationManager {
         val map = JSONObject(prefs.getString(KEY_TODOS_JSON, "{}") ?: "{}")
         if (map.has(id)) {
             map.remove(id)
-            prefs.edit().putString(KEY_TODOS_JSON, map.toString()).apply()
+            prefs.edit().putString(KEY_TODOS_JSON, map.toString()).commit()
         }
 
         val reqCode = todoRequestCode(id)
@@ -150,7 +166,7 @@ object HomeBaseNotificationManager {
         val map = JSONObject(prefs.getString(KEY_TODOS_JSON, "{}") ?: "{}")
         if (map.has(id)) {
             map.remove(id)
-            prefs.edit().putString(KEY_TODOS_JSON, map.toString()).apply()
+            prefs.edit().putString(KEY_TODOS_JSON, map.toString()).commit()
         }
     }
 
@@ -180,7 +196,7 @@ object HomeBaseNotificationManager {
                 Notification.Builder(context)
             }
             builder
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_homebase)
                 .setContentTitle(ongoingTitle)
                 .setContentText(ongoingSubtitle)
                 .setOngoing(true)
@@ -208,12 +224,13 @@ object HomeBaseNotificationManager {
             }
             put("restoreDnd", restoreDnd)
         }
-        prefs.edit().putString(KEY_POMODORO_JSON, payload.toString()).apply()
+        prefs.edit().putString(KEY_POMODORO_JSON, payload.toString()).commit()
 
         scheduleAlarm(
             context = context,
             requestCode = POMODORO_COMPLETE_ID,
             triggerAtMillis = targetEndMillis,
+            showDestination = "pomodoro",
             intent = Intent(context, HomeBaseAlarmReceiver::class.java).apply {
                 action = ACTION_POMODORO_COMPLETE
                 putExtra(EXTRA_TITLE, completeTitle)
@@ -229,7 +246,7 @@ object HomeBaseNotificationManager {
 
     fun cancelPomodoroNotifications(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
-        prefs.edit().remove(KEY_POMODORO_JSON).apply()
+        prefs.edit().remove(KEY_POMODORO_JSON).commit()
 
         val intent = Intent(context, HomeBaseAlarmReceiver::class.java).apply {
             action = ACTION_POMODORO_COMPLETE
@@ -251,7 +268,7 @@ object HomeBaseNotificationManager {
 
     fun clearStoredPomodoroAlarm(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
-        prefs.edit().remove(KEY_POMODORO_JSON).apply()
+        prefs.edit().remove(KEY_POMODORO_JSON).commit()
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(POMODORO_ONGOING_ID)
     }
@@ -268,7 +285,7 @@ object HomeBaseNotificationManager {
             cancelTodoReminder(context, id)
         }
         cancelPomodoroNotifications(context)
-        prefs.edit().clear().apply()
+        prefs.edit().clear().commit()
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancelAll()
     }
@@ -292,6 +309,7 @@ object HomeBaseNotificationManager {
                     context = context,
                     requestCode = todoRequestCode(id),
                     triggerAtMillis = triggerAt,
+                    showDestination = "myDay",
                     intent = Intent(context, HomeBaseAlarmReceiver::class.java).apply {
                         action = ACTION_TODO_REMINDER
                         putExtra(EXTRA_TODO_ID, id)
@@ -300,7 +318,7 @@ object HomeBaseNotificationManager {
                 )
             }
         }
-        prefs.edit().putString(KEY_TODOS_JSON, updated.toString()).apply()
+        prefs.edit().putString(KEY_TODOS_JSON, updated.toString()).commit()
 
         val pomoRaw = prefs.getString(KEY_POMODORO_JSON, null)
         if (pomoRaw != null) {
@@ -321,13 +339,13 @@ object HomeBaseNotificationManager {
                         restoreDnd = p.optBoolean("restoreDnd", false),
                     )
                 } else {
-                    prefs.edit().remove(KEY_POMODORO_JSON).apply()
+                    prefs.edit().remove(KEY_POMODORO_JSON).commit()
                     if (p.optBoolean("restoreDnd", false)) {
                         HomeBaseDndManager.restorePreviousDnd(context)
                     }
                 }
             } catch (_: Exception) {
-                prefs.edit().remove(KEY_POMODORO_JSON).apply()
+                prefs.edit().remove(KEY_POMODORO_JSON).commit()
             }
         }
     }
@@ -353,8 +371,9 @@ object HomeBaseNotificationManager {
         context: Context,
         requestCode: Int,
         triggerAtMillis: Long,
+        showDestination: String,
         intent: Intent,
-    ) {
+    ): Boolean {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = PendingIntent.getBroadcast(
             context,
@@ -362,15 +381,30 @@ object HomeBaseNotificationManager {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-        if (canExact) {
+        if (canScheduleExactAlarms(context)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                try {
+                    val showIntent = buildLaunchPendingIntent(
+                        context = context,
+                        destination = showDestination,
+                        requestCode = requestCode + 500000,
+                    )
+                    am.setAlarmClock(
+                        AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent),
+                        pi,
+                    )
+                    return true
+                } catch (_: SecurityException) {
+                    // Fall through to setExactAndAllowWhileIdle.
+                }
+            }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
                 } else {
                     am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
                 }
-                return
+                return true
             } catch (_: SecurityException) {
                 // Fall through to inexact allow-while-idle.
             }
@@ -380,5 +414,6 @@ object HomeBaseNotificationManager {
         } else {
             am.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
         }
+        return false
     }
 }

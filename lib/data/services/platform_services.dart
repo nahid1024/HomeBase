@@ -5,6 +5,10 @@ import '../../domain/models/routine_models.dart';
 abstract class NotificationService {
   Future<bool> hasPermission();
   Future<bool> requestPermission();
+  Future<bool> canScheduleExactAlarms();
+  Future<void> openExactAlarmSettings();
+  Future<bool> isIgnoringBatteryOptimizations();
+  Future<void> requestIgnoreBatteryOptimizations();
   Future<void> scheduleTodoReminder({
     required String id,
     required String title,
@@ -80,6 +84,54 @@ class PlatformNotificationService implements NotificationService {
       return false;
     } on PlatformException {
       return false;
+    }
+  }
+
+  @override
+  Future<bool> canScheduleExactAlarms() async {
+    try {
+      return await _channel.invokeMethod<bool>('canScheduleExactAlarms') ??
+          true;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return true;
+    }
+  }
+
+  @override
+  Future<void> openExactAlarmSettings() async {
+    try {
+      await _channel.invokeMethod<void>('openExactAlarmSettings');
+    } on MissingPluginException {
+      // No-op on unsupported embedders.
+    } on PlatformException {
+      // Ignore transient platform errors.
+    }
+  }
+
+  @override
+  Future<bool> isIgnoringBatteryOptimizations() async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'isIgnoringBatteryOptimizations',
+          ) ??
+          true;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return true;
+    }
+  }
+
+  @override
+  Future<void> requestIgnoreBatteryOptimizations() async {
+    try {
+      await _channel.invokeMethod<void>('requestIgnoreBatteryOptimizations');
+    } on MissingPluginException {
+      // No-op on unsupported embedders.
+    } on PlatformException {
+      // Ignore transient platform errors.
     }
   }
 
@@ -392,6 +444,18 @@ class NoopNotificationService implements NotificationService {
 
   @override
   Future<bool> requestPermission() async => false;
+
+  @override
+  Future<bool> canScheduleExactAlarms() async => true;
+
+  @override
+  Future<void> openExactAlarmSettings() async {}
+
+  @override
+  Future<bool> isIgnoringBatteryOptimizations() async => true;
+
+  @override
+  Future<void> requestIgnoreBatteryOptimizations() async {}
 
   @override
   Future<void> scheduleTodoReminder({

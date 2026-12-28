@@ -11,7 +11,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeNotificationService implements NotificationService {
   bool permissionGranted = true;
+  bool exactAlarmsAllowed = true;
+  bool ignoringBatteryOptimizations = true;
   int requestPermissionCalls = 0;
+  int openExactAlarmSettingsCalls = 0;
+  int requestIgnoreBatteryCalls = 0;
   final Map<String, ({String title, DateTime triggerAt})> scheduledTodos = {};
   final List<String> cancelledTodos = [];
   bool pomodoroOngoingActive = false;
@@ -31,6 +35,23 @@ class _FakeNotificationService implements NotificationService {
     requestPermissionCalls += 1;
     permissionGranted = true;
     return true;
+  }
+
+  @override
+  Future<bool> canScheduleExactAlarms() async => exactAlarmsAllowed;
+
+  @override
+  Future<void> openExactAlarmSettings() async {
+    openExactAlarmSettingsCalls += 1;
+  }
+
+  @override
+  Future<bool> isIgnoringBatteryOptimizations() async =>
+      ignoringBatteryOptimizations;
+
+  @override
+  Future<void> requestIgnoreBatteryOptimizations() async {
+    requestIgnoreBatteryCalls += 1;
   }
 
   @override
@@ -228,6 +249,8 @@ void main() {
     await vm.flush();
 
     expect(notifications.requestPermissionCalls, 1);
+    expect(await notifications.canScheduleExactAlarms(), isTrue);
+    expect(await notifications.isIgnoringBatteryOptimizations(), isTrue);
     final todo = vm.todos.first;
     expect(notifications.scheduledTodos[todo.id]?.title, 'Submit report');
     expect(notifications.scheduledTodos[todo.id]?.triggerAt, reminder1);

@@ -8,6 +8,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import com.homebase.homebase.platform.HomeBaseCalendarReader
@@ -206,6 +207,62 @@ class MainActivity : FlutterActivity() {
                         val dest = pendingLaunchDestination
                         pendingLaunchDestination = null
                         result.success(dest)
+                    }
+
+                    "canScheduleExactAlarms" -> {
+                        result.success(HomeBaseNotificationManager.canScheduleExactAlarms(this@MainActivity))
+                    }
+
+                    "openExactAlarmSettings" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val intent = Intent(
+                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                Uri.parse("package:$packageName"),
+                            )
+                            try {
+                                startActivity(intent)
+                            } catch (_: Exception) {
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:$packageName"),
+                                    ),
+                                )
+                            }
+                        }
+                        result.success(null)
+                    }
+
+                    "isIgnoringBatteryOptimizations" -> {
+                        result.success(
+                            HomeBaseNotificationManager.isIgnoringBatteryOptimizations(this@MainActivity),
+                        )
+                    }
+
+                    "requestIgnoreBatteryOptimizations" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                            !HomeBaseNotificationManager.isIgnoringBatteryOptimizations(this@MainActivity)
+                        ) {
+                            val directIntent = Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:$packageName"),
+                            )
+                            try {
+                                startActivity(directIntent)
+                            } catch (_: Exception) {
+                                try {
+                                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                } catch (_: Exception) {
+                                    startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.parse("package:$packageName"),
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        result.success(null)
                     }
 
                     else -> result.notImplemented()

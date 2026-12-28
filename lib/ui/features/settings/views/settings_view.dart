@@ -23,6 +23,7 @@ class SettingsView extends StatelessWidget {
     required this.viewModel,
     required this.myDayViewModel,
     required this.pomodoroViewModel,
+    this.notificationService,
     this.dndService,
     this.calendarService,
     this.chimeService,
@@ -35,6 +36,7 @@ class SettingsView extends StatelessWidget {
   final SettingsViewModel viewModel;
   final MyDayViewModel myDayViewModel;
   final PomodoroViewModel pomodoroViewModel;
+  final NotificationService? notificationService;
   final DndService? dndService;
   final CalendarService? calendarService;
   final ChimeService? chimeService;
@@ -238,6 +240,135 @@ class SettingsView extends StatelessWidget {
                             shape: const StadiumBorder(),
                           ),
                           child: const Text('Disconnect'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          style: FilledButton.styleFrom(
+                            shape: const StadiumBorder(),
+                          ),
+                          child: const Text('Done'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _openBackgroundRemindersSheet(BuildContext context) async {
+    final service = notificationService;
+    if (service == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('Reminder settings are unavailable on this platform'),
+          ),
+        );
+      return;
+    }
+
+    Future<({bool notif, bool exact, bool battery})> loadStatus() async {
+      final results = await Future.wait([
+        service.hasPermission(),
+        service.canScheduleExactAlarms(),
+        service.isIgnoringBatteryOptimizations(),
+      ]);
+      return (notif: results[0], exact: results[1], battery: results[2]);
+    }
+
+    var status = await loadStatus();
+    if (!context.mounted) return;
+
+    await showHomeBaseBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final colors = context.colors;
+            final hb = context.hbColors;
+
+            Future<void> refresh() async {
+              final next = await loadStatus();
+              if (context.mounted) {
+                setSheetState(() => status = next);
+              }
+            }
+
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppTokens.gutterMd,
+                8,
+                AppTokens.gutterMd,
+                AppTokens.gutterMd,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Background Reminders',
+                    style: HomeBaseTypography.titleLg(color: colors.onSurface),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Keep these enabled so reminders fire on time even when HomeBase is closed.',
+                    style: HomeBaseTypography.bodyMd(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _ReminderStatusRow(
+                    title: 'Notifications',
+                    subtitle: 'Show reminder alerts on your device',
+                    allowed: status.notif,
+                    successColor: hb.success,
+                    onAllow: () async {
+                      await service.requestPermission();
+                      await refresh();
+                    },
+                  ),
+                  Divider(color: colors.outlineVariant, height: 20),
+                  _ReminderStatusRow(
+                    title: 'Exact Alarms',
+                    subtitle: 'Fire reminders at the exact scheduled minute',
+                    allowed: status.exact,
+                    successColor: hb.success,
+                    onAllow: () async {
+                      await service.openExactAlarmSettings();
+                      await refresh();
+                    },
+                  ),
+                  Divider(color: colors.outlineVariant, height: 20),
+                  _ReminderStatusRow(
+                    title: 'Unrestricted Battery',
+                    subtitle: 'Prevents background freeze when app is swiped away',
+                    allowed: status.battery,
+                    successColor: hb.success,
+                    onAllow: () async {
+                      await service.requestIgnoreBatteryOptimizations();
+                      await refresh();
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: refresh,
+                          style: OutlinedButton.styleFrom(
+                            shape: const StadiumBorder(),
+                          ),
+                          child: const Text('Refresh Status'),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -911,6 +1042,51 @@ class SettingsView extends StatelessWidget {
                                     ),
                                   ),
                                 ),
+                                Divider(
+                                  color: colors.outlineVariant,
+                                  height: 1,
+                                ),
+                                InkWell(
+                                  key: const Key('background-reminders-row'),
+                                  onTap: () =>
+                                      _openBackgroundRemindersSheet(context),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Background Reminders',
+                                                style:
+                                                    HomeBaseTypography.titleMd(
+                                                      color: colors.onSurface,
+                                                    ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'Permissions & battery optimization',
+                                                style:
+                                                    HomeBaseTypography.bodyMd(
+                                                      color: colors
+                                                          .onSurfaceVariant,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Icon(
+                                          Icons.chevron_right,
+                                          size: 20,
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -1265,6 +1441,71 @@ class _AppearanceModeSwitcher extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _ReminderStatusRow extends StatelessWidget {
+  const _ReminderStatusRow({
+    required this.title,
+    required this.subtitle,
+    required this.allowed,
+    required this.successColor,
+    required this.onAllow,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool allowed;
+  final Color successColor;
+  final Future<void> Function() onAllow;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: HomeBaseTypography.titleMd(color: colors.onSurface),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: HomeBaseTypography.bodyMd(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        if (allowed)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.check_circle, size: 18, color: successColor),
+              const SizedBox(width: 4),
+              Text(
+                'Allowed',
+                style: HomeBaseTypography.labelMd(color: successColor),
+              ),
+            ],
+          )
+        else
+          OutlinedButton(
+            onPressed: onAllow,
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: const StadiumBorder(),
+            ),
+            child: const Text('Allow'),
+          ),
+      ],
     );
   }
 }

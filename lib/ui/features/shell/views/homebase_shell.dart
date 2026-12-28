@@ -121,6 +121,7 @@ class HomeBasePageScaffold extends StatelessWidget {
       AppDestination.myDay => MyDayView(
         viewModel: myDayViewModel,
         settingsViewModel: settingsViewModel,
+        notificationService: dependencies?.notificationService,
       ),
       AppDestination.pomodoro => PomodoroView(
         viewModel: pomodoroViewModel,
@@ -137,6 +138,7 @@ class HomeBasePageScaffold extends StatelessWidget {
         viewModel: settingsViewModel,
         myDayViewModel: myDayViewModel,
         pomodoroViewModel: pomodoroViewModel,
+        notificationService: dependencies?.notificationService,
         dndService: dependencies?.dndService,
         calendarService: dependencies?.calendarService,
         chimeService: dependencies?.chimeService,

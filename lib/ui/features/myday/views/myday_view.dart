@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/services/platform_services.dart';
 import '../../../../domain/models/routine_models.dart';
 import '../../../core/motion/app_motion.dart';
 import '../../../core/theme/app_themes.dart';
@@ -20,11 +22,13 @@ class MyDayView extends StatefulWidget {
     super.key,
     required this.viewModel,
     this.settingsViewModel,
+    this.notificationService,
     this.entranceEpoch = 0,
   });
 
   final MyDayViewModel viewModel;
   final SettingsViewModel? settingsViewModel;
+  final NotificationService? notificationService;
   final int entranceEpoch;
 
   @override
@@ -121,12 +125,55 @@ class _MyDayViewState extends State<MyDayView> {
       setState(() => _todoError = 'Enter a task name');
       return;
     }
+    final hadReminder = _draftTodoReminder != null;
     widget.viewModel.addTodo(title, reminder: _draftTodoReminder);
     _todoController.clear();
     setState(() {
       _todoError = null;
       _draftTodoReminder = null;
     });
+    if (hadReminder) {
+      unawaited(_ensureReminderDeliveryReady());
+    }
+  }
+
+  Future<void> _ensureReminderDeliveryReady() async {
+    final service = widget.notificationService;
+    if (service == null) return;
+    var hasNotif = await service.hasPermission();
+    if (!hasNotif) {
+      hasNotif = await service.requestPermission();
+    }
+    if (!mounted) return;
+    if (!hasNotif) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              'Enable notifications in Settings to receive reminders',
+            ),
+          ),
+        );
+      return;
+    }
+    final exactOk = await service.canScheduleExactAlarms();
+    if (!mounted || exactOk) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: const Text(
+            'Allow exact alarms so reminders fire when app is closed',
+          ),
+          action: SnackBarAction(
+            label: 'Allow',
+            onPressed: () => unawaited(service.openExactAlarmSettings()),
+          ),
+        ),
+      );
   }
 
   Future<void> _showDraftTodoReminderDialog() async {
@@ -436,6 +483,7 @@ class _MyDayViewState extends State<MyDayView> {
       widget.viewModel.setTodoReminder(todo.id, null);
     } else if (result.reminder != null) {
       widget.viewModel.setTodoReminder(todo.id, result.reminder);
+      unawaited(_ensureReminderDeliveryReady());
     }
   }
 

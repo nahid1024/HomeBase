@@ -870,8 +870,10 @@ void main() {
     expect(find.text('Enter a split name'), findsOneWidget);
     expect(find.text('Enter an exercise name'), findsOneWidget);
 
-    // Settings Timer Chime Sound row & Auto DND default false
+    // Settings Background Reminders, Timer Chime Sound row & Auto DND default false
     await openDrawerAndTap(tester, 'Settings');
+    expect(find.byKey(const Key('background-reminders-row')), findsOneWidget);
+    expect(find.text('Background Reminders'), findsOneWidget);
     expect(find.text('Timer Chime Sound'), findsOneWidget);
     expect(find.text('Default device chime'), findsOneWidget);
   });
