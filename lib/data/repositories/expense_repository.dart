@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../../domain/models/expense_models.dart';
@@ -24,16 +26,58 @@ class ExpenseRepository {
 
   final db.AppDatabase _database;
 
+  static List<String> normalizeCategories(Iterable<String> categories) {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final raw in categories) {
+      final clean = raw.trim();
+      if (clean.isEmpty) continue;
+      if (seen.add(clean)) {
+        result.add(clean);
+      }
+    }
+    return List<String>.unmodifiable(result);
+  }
+
+  static String? encodeCategoryFilter(List<String> categories) {
+    final cleaned = normalizeCategories(categories);
+    if (cleaned.isEmpty) return null;
+    return jsonEncode(cleaned);
+  }
+
+  static List<String> decodeCategoryFilter(String? raw) {
+    if (raw == null) return const [];
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return const [];
+    if (trimmed.startsWith('[')) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is List) {
+          return normalizeCategories([
+            for (final item in decoded)
+              if (item is String) item,
+          ]);
+        }
+      } catch (_) {
+        // Fall through to legacy single-category string handling.
+      }
+    }
+    return normalizeCategories([trimmed]);
+  }
+
   static String buildBudgetSubtitle({
     required DateTime now,
-    String? categoryFilter,
+    List<String> categories = const [],
   }) {
     final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
     final daysLeft = (daysInMonth - now.day).clamp(0, daysInMonth);
     final dayLabel = daysLeft == 1 ? '1 day left' : '$daysLeft days left';
-    final scope = categoryFilter == null
-        ? 'All expenses'
-        : 'Category · $categoryFilter';
+    final scope = switch (categories.length) {
+      0 => 'All expenses',
+      1 => 'Category · ${categories.first}',
+      2 => 'Categories · ${categories.join(', ')}',
+      _ => 'Categories · ${categories.take(2).join(', ')} +${categories.length - 2}',
+    };
     return '$dayLabel · $scope';
   }
 
@@ -57,12 +101,12 @@ class ExpenseRepository {
           spent: monthlyExpenses
               .where(
                 (tx) =>
-                    b.categoryFilter == null || tx.category == b.categoryFilter,
+                    b.categories.isEmpty || b.categories.contains(tx.category),
               )
               .fold<double>(0, (sum, tx) => sum + tx.amount),
           subtitle: buildBudgetSubtitle(
             now: now,
-            categoryFilter: b.categoryFilter,
+            categories: b.categories,
           ),
         ),
     ];
@@ -112,17 +156,20 @@ class ExpenseRepository {
 
     final rawBudgets = [
       for (final b in budgetRows)
-        Budget(
-          id: b.id,
-          name: b.name,
-          subtitle: buildBudgetSubtitle(
-            now: current,
-            categoryFilter: b.categoryFilter,
-          ),
-          limit: b.limitAmount,
-          spent: 0,
-          categoryFilter: b.categoryFilter,
-        ),
+        () {
+          final categories = decodeCategoryFilter(b.categoryFilter);
+          return Budget(
+            id: b.id,
+            name: b.name,
+            subtitle: buildBudgetSubtitle(
+              now: current,
+              categories: categories,
+            ),
+            limit: b.limitAmount,
+            spent: 0,
+            categories: categories,
+          );
+        }(),
     ];
 
     final budgets = computeMonthlyBudgets(
@@ -237,28 +284,38 @@ class ExpenseRepository {
   }
 
   Future<void> addBudget(Budget budget, int sortOrder) async {
-    await _database.into(_database.budgets).insert(
-      db.BudgetsCompanion.insert(
-        id: budget.id,
-        name: budget.name,
-        limitAmount: budget.limit,
-        categoryFilter: Value(budget.categoryFilter),
-        sortOrder: sortOrder,
-      ),
-      mode: InsertMode.insertOrReplace,
-    );
+    await _database.transaction(() async {
+      for (final cat in budget.categories) {
+        await _ensureCategoryInDb(isIncome: false, category: cat);
+      }
+      await _database.into(_database.budgets).insert(
+        db.BudgetsCompanion.insert(
+          id: budget.id,
+          name: budget.name,
+          limitAmount: budget.limit,
+          categoryFilter: Value(encodeCategoryFilter(budget.categories)),
+          sortOrder: sortOrder,
+        ),
+        mode: InsertMode.insertOrReplace,
+      );
+    });
   }
 
   Future<void> updateBudget(Budget budget) async {
-    await (_database.update(_database.budgets)
-          ..where((t) => t.id.equals(budget.id)))
-        .write(
-          db.BudgetsCompanion(
-            name: Value(budget.name),
-            limitAmount: Value(budget.limit),
-            categoryFilter: Value(budget.categoryFilter),
-          ),
-        );
+    await _database.transaction(() async {
+      for (final cat in budget.categories) {
+        await _ensureCategoryInDb(isIncome: false, category: cat);
+      }
+      await (_database.update(_database.budgets)
+            ..where((t) => t.id.equals(budget.id)))
+          .write(
+            db.BudgetsCompanion(
+              name: Value(budget.name),
+              limitAmount: Value(budget.limit),
+              categoryFilter: Value(encodeCategoryFilter(budget.categories)),
+            ),
+          );
+    });
   }
 
   Future<void> deleteBudget(String budgetId) async {

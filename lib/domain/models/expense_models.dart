@@ -25,7 +25,7 @@ class Budget {
     required this.subtitle,
     required this.limit,
     required this.spent,
-    this.categoryFilter,
+    this.categories = const [],
   });
 
   final String id;
@@ -33,7 +33,7 @@ class Budget {
   final String subtitle;
   final double limit;
   final double spent;
-  final String? categoryFilter;
+  final List<String> categories;
 
   double get remaining => (limit - spent).clamp(0, double.infinity);
 
@@ -49,8 +49,7 @@ class Budget {
     String? subtitle,
     double? limit,
     double? spent,
-    String? categoryFilter,
-    bool clearCategoryFilter = false,
+    List<String>? categories,
   }) {
     return Budget(
       id: id ?? this.id,
@@ -58,9 +57,7 @@ class Budget {
       subtitle: subtitle ?? this.subtitle,
       limit: limit ?? this.limit,
       spent: spent ?? this.spent,
-      categoryFilter: clearCategoryFilter
-          ? null
-          : (categoryFilter ?? this.categoryFilter),
+      categories: categories ?? this.categories,
     );
   }
 }

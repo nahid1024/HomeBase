@@ -115,11 +115,21 @@ class PomodoroView extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (activeBlocks.isEmpty && activeTodos.isEmpty) ...[
-                          _FocusOptionTile(
+                        Padding(
+                          padding: EdgeInsets.only(
+                            bottom:
+                                (activeBlocks.isNotEmpty ||
+                                    activeTodos.isNotEmpty)
+                                ? 14
+                                : 0,
+                          ),
+                          child: _FocusOptionTile(
                             icon: Icons.timer_outlined,
                             title: 'Free Focus',
-                            subtitle: 'Add blocks or to-dos in MyDay to link tasks',
+                            subtitle:
+                                (activeBlocks.isEmpty && activeTodos.isEmpty)
+                                ? 'Add blocks or to-dos in MyDay to link tasks'
+                                : 'Focus without linking a specific task',
                             badge: currentTitle == 'Free Focus' ? 'Active' : '',
                             selected: currentTitle == 'Free Focus',
                             activeBg: hb.surfaceVariantTint.withValues(
@@ -135,7 +145,7 @@ class PomodoroView extends StatelessWidget {
                               Navigator.of(sheetContext).pop();
                             },
                           ),
-                        ],
+                        ),
                         if (activeBlocks.isNotEmpty) ...[
                           Text(
                             'DAILY ROUTINE',

@@ -292,20 +292,21 @@ class ExpenseViewModel extends ChangeNotifier {
   void addBudget({
     required String name,
     required double limit,
-    String? categoryFilter,
+    List<String> categories = const [],
   }) {
     final trimmed = name.trim();
     if (trimmed.isEmpty || limit <= 0) return;
+    final cleanCategories = ExpenseRepository.normalizeCategories(categories);
     final budget = Budget(
       id: 'bud-${DateTime.now().microsecondsSinceEpoch}',
       name: trimmed,
       subtitle: ExpenseRepository.buildBudgetSubtitle(
         now: _now(),
-        categoryFilter: categoryFilter,
+        categories: cleanCategories,
       ),
       limit: limit,
       spent: 0,
-      categoryFilter: categoryFilter,
+      categories: cleanCategories,
     );
     final sortOrder = _budgets.length;
     _budgets = [..._budgets, budget];
@@ -318,21 +319,21 @@ class ExpenseViewModel extends ChangeNotifier {
     required String budgetId,
     required String name,
     required double limit,
-    String? categoryFilter,
+    List<String> categories = const [],
   }) {
     final trimmed = name.trim();
     if (trimmed.isEmpty || limit <= 0) return;
     final idx = _budgets.indexWhere((b) => b.id == budgetId);
     if (idx == -1) return;
 
+    final cleanCategories = ExpenseRepository.normalizeCategories(categories);
     final updated = _budgets[idx].copyWith(
       name: trimmed,
       limit: limit,
-      categoryFilter: categoryFilter,
-      clearCategoryFilter: categoryFilter == null,
+      categories: cleanCategories,
       subtitle: ExpenseRepository.buildBudgetSubtitle(
         now: _now(),
-        categoryFilter: categoryFilter,
+        categories: cleanCategories,
       ),
     );
     final next = [..._budgets];

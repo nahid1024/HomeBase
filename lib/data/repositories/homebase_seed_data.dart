@@ -143,7 +143,7 @@ abstract final class HomeBaseSeedData {
       subtitle: 'Category budget · Dec 1–31',
       limit: 4000,
       spent: 2480,
-      categoryFilter: 'Dining',
+      categories: ['Dining'],
     ),
   ];
 

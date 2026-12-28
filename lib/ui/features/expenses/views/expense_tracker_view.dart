@@ -84,19 +84,19 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
   Future<void> _openNewBudgetDialog() async {
     final result =
         await showHomeBaseDialog<
-          ({String name, double limit, String? categoryFilter})
+          ({String name, double limit, List<String> categories})
         >(
           context: context,
           builder: (_) => _BudgetFormDialog(
             currencyCode: widget.settingsViewModel.settings.currencyCode,
-            expenseCategories: widget.viewModel.expenseCategories,
+            viewModel: widget.viewModel,
           ),
         );
     if (result != null && mounted) {
       widget.viewModel.addBudget(
         name: result.name,
         limit: result.limit,
-        categoryFilter: result.categoryFilter,
+        categories: result.categories,
       );
     }
   }
@@ -118,13 +118,13 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
     if (action == 'edit') {
       final updated =
           await showHomeBaseDialog<
-            ({String name, double limit, String? categoryFilter})
+            ({String name, double limit, List<String> categories})
           >(
             context: context,
             builder: (_) => _BudgetFormDialog(
               initialBudget: budget,
               currencyCode: widget.settingsViewModel.settings.currencyCode,
-              expenseCategories: widget.viewModel.expenseCategories,
+              viewModel: widget.viewModel,
             ),
           );
       if (updated != null && mounted) {
@@ -132,7 +132,7 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
           budgetId: budget.id,
           name: updated.name,
           limit: updated.limit,
-          categoryFilter: updated.categoryFilter,
+          categories: updated.categories,
         );
       }
     } else if (action == 'delete') {
@@ -142,8 +142,6 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
 
   Future<void> _openTransactionSheet({
     ExpenseTransaction? editingTx,
-    bool expenseOnly = false,
-    String? initialCategory,
   }) async {
     if (editingTx == null && widget.viewModel.accounts.isEmpty) {
       final addNow = await showHomeBaseDialog<bool>(
@@ -189,8 +187,6 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
         viewModel: widget.viewModel,
         currencySymbol: widget.settingsViewModel.settings.currencySymbol,
         editingTx: editingTx,
-        expenseOnly: expenseOnly,
-        initialCategory: initialCategory,
       ),
     );
   }
@@ -564,10 +560,6 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                             _BudgetCard(
                               budget: vm.budgets[i],
                               currencySymbol: sym,
-                              onTap: () => _openTransactionSheet(
-                                expenseOnly: true,
-                                initialCategory: vm.budgets[i].categoryFilter,
-                              ),
                               onLongPress: () =>
                                   _openBudgetActionsDialog(vm.budgets[i]),
                             ),
@@ -721,13 +713,11 @@ class _BudgetCard extends StatelessWidget {
   const _BudgetCard({
     required this.budget,
     required this.currencySymbol,
-    required this.onTap,
     required this.onLongPress,
   });
 
   final Budget budget;
   final String currencySymbol;
-  final VoidCallback onTap;
   final VoidCallback onLongPress;
 
   @override
@@ -754,7 +744,6 @@ class _BudgetCard extends StatelessWidget {
         : '${HomeBaseFormatters.formatCurrency(budget.signedRemaining, currencySymbol, showDecimals: false)} left';
 
     return HomeBaseCard(
-      onTap: onTap,
       onLongPress: onLongPress,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1501,22 +1490,21 @@ class _BudgetFormDialog extends StatefulWidget {
   const _BudgetFormDialog({
     this.initialBudget,
     required this.currencyCode,
-    required this.expenseCategories,
+    required this.viewModel,
   });
 
   final Budget? initialBudget;
   final String currencyCode;
-  final List<String> expenseCategories;
+  final ExpenseViewModel viewModel;
 
   @override
   State<_BudgetFormDialog> createState() => _BudgetFormDialogState();
 }
 
 class _BudgetFormDialogState extends State<_BudgetFormDialog> {
-  static const String _allOption = '__all__';
   late final TextEditingController _nameCtrl;
   late final TextEditingController _limitCtrl;
-  late String _selectedCategory;
+  late final Set<String> _selectedCategories;
 
   bool get _isEditing => widget.initialBudget != null;
 
@@ -1532,7 +1520,7 @@ class _BudgetFormDialogState extends State<_BudgetFormDialog> {
               b.limit == b.limit.roundToDouble() ? 0 : 2,
             ),
     );
-    _selectedCategory = b?.categoryFilter ?? _allOption;
+    _selectedCategories = Set<String>.from(b?.categories ?? const []);
   }
 
   @override
@@ -1544,6 +1532,30 @@ class _BudgetFormDialogState extends State<_BudgetFormDialog> {
 
   String? _nameError;
   String? _limitError;
+
+  List<String> get _orderedCategoryItems {
+    final expenseCategories = widget.viewModel.expenseCategories;
+    return <String>[
+      ...expenseCategories,
+      for (final cat in _selectedCategories)
+        if (!expenseCategories.contains(cat)) cat,
+    ];
+  }
+
+  Future<void> _openAddCategoryDialog() async {
+    final existing = widget.viewModel.expenseCategories
+        .map((c) => c.toLowerCase())
+        .toSet();
+    final added = await showHomeBaseDialog<String>(
+      context: context,
+      builder: (_) => _AddCategoryDialog(existingCategories: existing),
+    );
+    if (added != null && added.trim().isNotEmpty && mounted) {
+      final clean = added.trim();
+      widget.viewModel.addCategory(isIncome: false, name: clean);
+      setState(() => _selectedCategories.add(clean));
+    }
+  }
 
   void _submit() {
     final name = _nameCtrl.text.trim();
@@ -1563,189 +1575,224 @@ class _BudgetFormDialogState extends State<_BudgetFormDialog> {
       });
       return;
     }
+    final categoryItems = _orderedCategoryItems;
     Navigator.of(context).pop((
       name: name,
       limit: limit!,
-      categoryFilter: _selectedCategory == _allOption ? null : _selectedCategory,
+      categories: [
+        for (final c in categoryItems)
+          if (_selectedCategories.contains(c)) c,
+      ],
     ));
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final categoryItems = <String>[
-      ...widget.expenseCategories,
-      if (_selectedCategory != _allOption &&
-          !widget.expenseCategories.contains(_selectedCategory))
-        _selectedCategory,
-    ];
 
-    return Dialog(
-      insetPadding: AppTokens.dialogInsetPaddingWide,
-      backgroundColor: colors.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.radiusXl),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: AppTokens.dialogMaxWidthWide,
-        ),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (context, _) {
+        final categoryItems = _orderedCategoryItems;
+
+        return Dialog(
+          insetPadding: AppTokens.dialogInsetPaddingWide,
+          backgroundColor: colors.surfaceContainerLowest,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+            side: BorderSide(color: colors.outlineVariant),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppTokens.dialogMaxWidthWide,
+            ),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: Text(
-                        _isEditing ? 'Edit Budget' : 'New Budget',
-                    style: HomeBaseTypography.titleLg(color: colors.onSurface),
-                  ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _isEditing ? 'Edit Budget' : 'New Budget',
+                            style: HomeBaseTypography.titleLg(
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.close,
+                            size: 20,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          tooltip: 'Close budget dialog',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Budget Name',
+                      style: HomeBaseTypography.labelMd(color: colors.onSurface),
+                    ),
+                    const SizedBox(height: 4),
+                    TextField(
+                      key: const Key('budget-name-input'),
+                      controller: _nameCtrl,
+                      onChanged: (_) {
+                        if (_nameError != null) {
+                          setState(() => _nameError = null);
+                        }
+                      },
+                      decoration: InputDecoration(
+                        hintText: 'e.g., Groceries, Transport',
+                        errorText: _nameError,
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Limit (${widget.currencyCode})',
+                      style: HomeBaseTypography.labelMd(color: colors.onSurface),
+                    ),
+                    const SizedBox(height: 4),
+                    TextField(
+                      key: const Key('budget-limit-input'),
+                      controller: _limitCtrl,
+                      onChanged: (_) {
+                        if (_limitError != null) {
+                          setState(() => _limitError = null);
+                        }
+                      },
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      style: HomeBaseTypography.monoSm(color: colors.onSurface),
+                      decoration: InputDecoration(
+                        hintText: '5000',
+                        errorText: _limitError,
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Categories',
+                          style: HomeBaseTypography.labelMd(
+                            color: colors.onSurface,
+                          ),
+                        ),
+                        Text(
+                          _selectedCategories.isEmpty
+                              ? 'All expenses'
+                              : '${_selectedCategories.length} selected',
+                          style: HomeBaseTypography.labelSm(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _CategoryChip(
+                          key: const Key('budget-category-all-chip'),
+                          label: 'All expenses',
+                          selected: _selectedCategories.isEmpty,
+                          showCheckmark: true,
+                          onTap: () =>
+                              setState(() => _selectedCategories.clear()),
+                        ),
+                        for (final cat in categoryItems)
+                          _CategoryChip(
+                            key: Key('budget-category-chip-$cat'),
+                            label: cat,
+                            selected: _selectedCategories.contains(cat),
+                            showCheckmark: true,
+                            onTap: () {
+                              setState(() {
+                                if (!_selectedCategories.remove(cat)) {
+                                  _selectedCategories.add(cat);
+                                }
+                              });
+                            },
+                          ),
+                        Material(
+                          color: colors.surfaceContainerLowest,
+                          shape: StadiumBorder(
+                            side: BorderSide(color: colors.outlineVariant),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: const Key('budget-add-category-chip'),
+                            onTap: _openAddCategoryDialog,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 7,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.add,
+                                    size: 16,
+                                    color: colors.primary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Add category',
+                                    style: HomeBaseTypography.labelMd(
+                                      color: colors.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: _submit,
+                          style: FilledButton.styleFrom(
+                            shape: const StadiumBorder(),
+                          ),
+                          child: Text(
+                            _isEditing ? 'Save Changes' : 'Create Budget',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    Icons.close,
-                    size: 20,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  tooltip: 'Close budget dialog',
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Budget Name',
-              style: HomeBaseTypography.labelMd(color: colors.onSurface),
-            ),
-            const SizedBox(height: 4),
-            TextField(
-              key: const Key('budget-name-input'),
-              controller: _nameCtrl,
-              onChanged: (_) {
-                if (_nameError != null) setState(() => _nameError = null);
-              },
-              decoration: InputDecoration(
-                hintText: 'e.g., Groceries, Transport',
-                errorText: _nameError,
-                isDense: true,
-                border: const OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Category',
-                        style: HomeBaseTypography.labelMd(
-                          color: colors.onSurface,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      DropdownButtonFormField<String>(
-                        key: const Key('budget-category-dropdown'),
-                        initialValue: _selectedCategory,
-                        dropdownColor: colors.surfaceContainerLowest,
-                        isExpanded: true,
-                        isDense: true,
-                        decoration: const InputDecoration(
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 10,
-                          ),
-                        ),
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: _allOption,
-                            child: Text('All expenses'),
-                          ),
-                          for (final cat in categoryItems)
-                            DropdownMenuItem<String>(
-                              value: cat,
-                              child: Text(cat),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) {
-                            setState(() => _selectedCategory = v);
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Limit (${widget.currencyCode})',
-                        style: HomeBaseTypography.labelMd(
-                          color: colors.onSurface,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      TextField(
-                        key: const Key('budget-limit-input'),
-                        controller: _limitCtrl,
-                        onChanged: (_) {
-                          if (_limitError != null) {
-                            setState(() => _limitError = null);
-                          }
-                        },
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        style: HomeBaseTypography.monoSm(
-                          color: colors.onSurface,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: '5000',
-                          errorText: _limitError,
-                          isDense: true,
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: _submit,
-                  style: FilledButton.styleFrom(shape: const StadiumBorder()),
-                  child: Text(_isEditing ? 'Save Changes' : 'Create Budget'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1755,15 +1802,11 @@ class _TransactionSheet extends StatefulWidget {
     required this.viewModel,
     required this.currencySymbol,
     this.editingTx,
-    this.expenseOnly = false,
-    this.initialCategory,
   });
 
   final ExpenseViewModel viewModel;
   final String currencySymbol;
   final ExpenseTransaction? editingTx;
-  final bool expenseOnly;
-  final String? initialCategory;
 
   @override
   State<_TransactionSheet> createState() => _TransactionSheetState();
@@ -1793,7 +1836,7 @@ class _TransactionSheetState extends State<_TransactionSheet> {
     final cats = _isIncome
         ? widget.viewModel.incomeCategories
         : widget.viewModel.expenseCategories;
-    final desiredCategory = tx?.category ?? widget.initialCategory;
+    final desiredCategory = tx?.category;
     if (desiredCategory != null && desiredCategory.isNotEmpty) {
       if (!cats.contains(desiredCategory)) {
         widget.viewModel.addCategory(
@@ -1977,7 +2020,7 @@ class _TransactionSheetState extends State<_TransactionSheet> {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final headerTitle = widget.editingTx != null
         ? 'Edit Transaction'
-        : (widget.expenseOnly ? 'Add Expense' : 'Add Transaction');
+        : 'Add Transaction';
 
     return ListenableBuilder(
       listenable: widget.viewModel,
@@ -2029,28 +2072,26 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                     ),
                   ],
                 ),
-                if (!widget.expenseOnly) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _TxKindToggle(
-                          label: 'Expense',
-                          selected: !_isIncome,
-                          onTap: () => _setKind(false),
-                        ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _TxKindToggle(
+                        label: 'Expense',
+                        selected: !_isIncome,
+                        onTap: () => _setKind(false),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _TxKindToggle(
-                          label: 'Income',
-                          selected: _isIncome,
-                          onTap: () => _setKind(true),
-                        ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _TxKindToggle(
+                        label: 'Income',
+                        selected: _isIncome,
+                        onTap: () => _setKind(true),
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 12),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2302,20 +2343,25 @@ class _TxKindToggle extends StatelessWidget {
 
 class _CategoryChip extends StatelessWidget {
   const _CategoryChip({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
-    required this.onLongPress,
+    this.onLongPress,
+    this.showCheckmark = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
+  final VoidCallback? onLongPress;
+  final bool showCheckmark;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final foregroundColor =
+        selected ? colors.onPrimary : colors.onSurfaceVariant;
     return AnimatedContainer(
       duration: AppMotion.resolveDuration(context, AppMotion.micro),
       curve: AppMotion.emphasizedDecelerate,
@@ -2334,11 +2380,18 @@ class _CategoryChip extends StatelessWidget {
           onLongPress: onLongPress,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            child: Text(
-              label,
-              style: HomeBaseTypography.labelMd(
-                color: selected ? colors.onPrimary : colors.onSurfaceVariant,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showCheckmark && selected) ...[
+                  Icon(Icons.check, size: 14, color: foregroundColor),
+                  const SizedBox(width: 4),
+                ],
+                Text(
+                  label,
+                  style: HomeBaseTypography.labelMd(color: foregroundColor),
+                ),
+              ],
             ),
           ),
         ),
