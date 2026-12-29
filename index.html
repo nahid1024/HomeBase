@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HomeBase — Personal Command Center</title>
+  <meta name="description" content="HomeBase is a local-first personal command center for Android and macOS featuring MyDay routines, Pomodoro focus timer, expense tracking, workout tracking, and private Google Drive sync.">
+  <link rel="icon" type="image/png" href="homebase_logo.png">
+  <style>
+    :root {
+      --bg: #FBFBF9;
+      --surface: #FFFFFF;
+      --surface-tint: #EFF4F0;
+      --text: #1B241E;
+      --muted: #5A665E;
+      --primary: #2D5A3D;
+      --primary-hover: #234730;
+      --border: #E0E5E1;
+      --radius: 16px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121714;
+        --surface: #1A211C;
+        --surface-tint: #222C25;
+        --text: #ECF1ED;
+        --muted: #A1AFA5;
+        --primary: #7CC494;
+        --primary-hover: #94D3A9;
+        --border: #2C3730;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 1.15rem;
+    }
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+    }
+    nav {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.95rem;
+      font-weight: 500;
+    }
+    nav a:hover { color: var(--primary); }
+    .hero {
+      padding: 44px 0 32px;
+    }
+    .pill {
+      display: inline-block;
+      background: var(--surface-tint);
+      color: var(--primary);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-size: clamp(2rem, 4vw, 2.7rem);
+      line-height: 1.15;
+      margin: 0 0 14px;
+      letter-spacing: -0.02em;
+    }
+    .lead {
+      font-size: 1.08rem;
+      color: var(--muted);
+      max-width: 680px;
+      margin: 0 0 24px;
+    }
+    .actions {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--surface);
+    }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #FFFFFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      .btn-primary { color: #0F1E14; }
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-top: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .card h2 {
+      font-size: 1.05rem;
+      margin: 0 0 8px;
+    }
+    .card p {
+      margin: 0;
+      font-size: 0.94rem;
+      color: var(--muted);
+    }
+    .sync-box {
+      margin-top: 28px;
+      background: var(--surface-tint);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+    }
+    .sync-box h2 {
+      margin: 0 0 8px;
+      font-size: 1.1rem;
+    }
+    .sync-box p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    footer a {
+      color: var(--primary);
+      text-decoration: none;
+    }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <a class="brand" href="./">
+        <img src="homebase_logo.png" alt="HomeBase logo">
+        <span>HomeBase</span>
+      </a>
+      <nav>
+        <a href="./">Home</a>
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="terms.html">Terms of Service</a>
+        <a href="https://github.com/nahid1024/HomeBase">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <span class="pill">Android &amp; macOS Desktop</span>
+        <h1>Your calm, local-first Personal Command Center.</h1>
+        <p class="lead">
+          HomeBase brings together daily routines, to-dos, Pomodoro focus sessions, expense tracking, and workout tracking in one distraction-free app—with optional, private Google Drive sync across your devices.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://github.com/nahid1024/HomeBase">View on GitHub</a>
+          <a class="btn" href="privacy.html">Read Privacy Policy</a>
+        </div>
+      </section>
+
+      <section class="grid" aria-label="Core Features">
+        <article class="card">
+          <h2>MyDay &amp; Routines</h2>
+          <p>Organize routine profiles, time-blocked daily schedules, and to-dos with local reminders and optional device calendar display.</p>
+        </article>
+        <article class="card">
+          <h2>Pomodoro &amp; Menu Bar Timer</h2>
+          <p>Stay focused with customizable focus and break intervals, linked tasks, and a live countdown right in the macOS menu bar.</p>
+        </article>
+        <article class="card">
+          <h2>Expense &amp; Budget Tracker</h2>
+          <p>Track accounts, transfers, income, expenses, and monthly category budgets cleanly on-device.</p>
+        </article>
+        <article class="card">
+          <h2>Workout Tracker</h2>
+          <p>Build weekly workout splits, run timed or set-based exercises, and review streaks and daily logs.</p>
+        </article>
+      </section>
+
+      <section class="sync-box">
+        <h2>Private Google Drive Sync (Optional)</h2>
+        <p>
+          HomeBase works 100% offline by default. If you choose to connect Google Drive in Settings, HomeBase uses Google Sign-In solely to identify your account and stores your encrypted-at-rest JSON sync backup exclusively inside your own hidden Google Drive <code>appDataFolder</code> (<code>drive.appdata</code> scope). HomeBase has no backend server and never accesses your other Google Drive files.
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <span>&copy; 2026 HomeBase · Built by Nahid</span>
+      <span>
+        <a href="privacy.html">Privacy Policy</a> &middot;
+        <a href="terms.html">Terms of Service</a> &middot;
+        <a href="mailto:nahid1024bit@gmail.com">nahid1024bit@gmail.com</a>
+      </span>
+    </footer>
+  </div>
+</body>
+</html>
