@@ -71,9 +71,18 @@ class SyncPayload {
     required this.myDayPrefsUpdatedAt,
     required this.pomodoroPrefs,
     required this.pomodoroPrefsUpdatedAt,
+    Map<String, Object?> pomodoroTimerState = const <String, Object?>{},
+    DateTime? pomodoroTimerStateUpdatedAt,
     required Map<String, List<Map<String, Object?>>> tables,
     required List<SyncTombstoneRecord> tombstones,
-  }) : tables = _normalizeTables(tables),
+  }) : pomodoroTimerState = Map<String, Object?>.unmodifiable(
+         pomodoroTimerState,
+       ),
+       pomodoroTimerStateUpdatedAt =
+           (pomodoroTimerStateUpdatedAt ??
+                   DateTime.fromMillisecondsSinceEpoch(0, isUtc: true))
+               .toUtc(),
+       tables = _normalizeTables(tables),
        tombstones = List<SyncTombstoneRecord>.unmodifiable(tombstones);
 
   static const int currentSchemaVersion = 2;
@@ -87,6 +96,8 @@ class SyncPayload {
   final DateTime myDayPrefsUpdatedAt;
   final Map<String, Object?> pomodoroPrefs;
   final DateTime pomodoroPrefsUpdatedAt;
+  final Map<String, Object?> pomodoroTimerState;
+  final DateTime pomodoroTimerStateUpdatedAt;
   final Map<String, List<Map<String, Object?>>> tables;
   final List<SyncTombstoneRecord> tombstones;
 
@@ -121,6 +132,9 @@ class SyncPayload {
     'myDayPrefsUpdatedAt': myDayPrefsUpdatedAt.toUtc().toIso8601String(),
     'pomodoroPrefs': pomodoroPrefs,
     'pomodoroPrefsUpdatedAt': pomodoroPrefsUpdatedAt.toUtc().toIso8601String(),
+    'pomodoroTimerState': pomodoroTimerState,
+    'pomodoroTimerStateUpdatedAt':
+        pomodoroTimerStateUpdatedAt.toUtc().toIso8601String(),
     'data': tables,
     'tombstones': [for (final t in tombstones) t.toJson()],
   };
@@ -237,6 +251,11 @@ class SyncPayload {
       pomodoroPrefsUpdatedAt: parseOptTime(
         'pomodoroPrefsUpdatedAt',
         fallbackPrefsTime,
+      ),
+      pomodoroTimerState: parseObjMap(json['pomodoroTimerState']),
+      pomodoroTimerStateUpdatedAt: parseOptTime(
+        'pomodoroTimerStateUpdatedAt',
+        epoch,
       ),
       tables: tables,
       tombstones: tombstones,
@@ -390,6 +409,12 @@ abstract final class SyncMergeEngine {
       remote.pomodoroPrefs,
       remote.pomodoroPrefsUpdatedAt,
     );
+    final (mergedPomoTimerState, mergedPomoTimerStateAt) = _pickNewerPrefs(
+      local.pomodoroTimerState,
+      local.pomodoroTimerStateUpdatedAt,
+      remote.pomodoroTimerState,
+      remote.pomodoroTimerStateUpdatedAt,
+    );
 
     final mergedTombstones = [
       for (final entry in tombstoneMap.entries)
@@ -413,6 +438,8 @@ abstract final class SyncMergeEngine {
       myDayPrefsUpdatedAt: mergedMyDayPrefsAt,
       pomodoroPrefs: mergedPomoPrefs,
       pomodoroPrefsUpdatedAt: mergedPomoPrefsAt,
+      pomodoroTimerState: mergedPomoTimerState,
+      pomodoroTimerStateUpdatedAt: mergedPomoTimerStateAt,
       tables: mergedTables,
       tombstones: mergedTombstones,
     );
@@ -498,6 +525,9 @@ abstract final class SyncMergeEngine {
       'pomodoroPrefs': payload.pomodoroPrefs,
       'pomodoroPrefsUpdatedAt':
           payload.pomodoroPrefsUpdatedAt.toUtc().toIso8601String(),
+      'pomodoroTimerState': payload.pomodoroTimerState,
+      'pomodoroTimerStateUpdatedAt':
+          payload.pomodoroTimerStateUpdatedAt.toUtc().toIso8601String(),
       'data': tablesSorted,
       'tombstones': [for (final t in tombstonesSorted) t.toJson()],
     });

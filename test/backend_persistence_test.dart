@@ -124,7 +124,7 @@ void main() {
     vmsRestarted.dispose();
   });
 
-  test('Pomodoro recovers wall-clock remaining time and logs completed sessions', () async {
+  test('Pomodoro pauses on relaunch while recovering wall-clock time on background resume and logging completed sessions', () async {
     final deps = await HomeBaseDependencies.inMemory();
     addTearDown(deps.dispose);
 
@@ -148,37 +148,75 @@ void main() {
     );
     pomoVm1.startTimer();
     await pomoVm1.flush();
+
+    // While app stays alive in background, 4 minutes elapse -> syncFromClock recovers 6m (360s).
+    fakeNow = fakeNow.add(const Duration(minutes: 4));
+    pomoVm1.syncFromClock();
+    expect(pomoVm1.state.isRunning, isTrue);
+    expect(pomoVm1.state.remainingSeconds, 360);
     pomoVm1.dispose();
 
-    // 4 minutes elapsed while app closed -> 6 minutes (360s) remaining.
-    fakeNow = fakeNow.add(const Duration(minutes: 4));
+    // Quitting while running and relaunching pauses the timer instead of continuing to run.
     final pomoVm2 = PomodoroViewModel(
       repository: deps.pomodoroRepository,
       nowProvider: () => fakeNow,
     );
     await pomoVm2.init();
-    expect(pomoVm2.state.isRunning, isTrue);
+    expect(pomoVm2.state.isRunning, isFalse);
+    expect(pomoVm2.state.targetEndTime, isNull);
     expect(pomoVm2.state.remainingSeconds, 360);
     expect(pomoVm2.state.linkedTaskTitle, 'Write tests');
-    pomoVm2.dispose();
 
-    // Jump past end time -> completes session and persists PomodoroSessionLog.
+    // Resume and jump past end time in background -> syncFromClock completes & logs session.
+    pomoVm2.startTimer();
+    await pomoVm2.flush();
     fakeNow = fakeNow.add(const Duration(minutes: 7));
-    final pomoVm3 = PomodoroViewModel(
-      repository: deps.pomodoroRepository,
-      nowProvider: () => fakeNow,
-    );
-    await pomoVm3.init();
-    expect(pomoVm3.state.isRunning, isFalse);
-    expect(pomoVm3.state.hasCompletedSession, isTrue);
-    expect(pomoVm3.state.remainingSeconds, 0);
-    expect(pomoVm3.sessionsCompletedToday, 1);
+    pomoVm2.syncFromClock();
+    await pomoVm2.flush();
+    expect(pomoVm2.state.isRunning, isFalse);
+    expect(pomoVm2.state.hasCompletedSession, isTrue);
+    expect(pomoVm2.state.remainingSeconds, 0);
+    expect(pomoVm2.sessionsCompletedToday, 1);
 
     final sessions = await deps.pomodoroRepository.loadSessions();
     expect(sessions.length, 1);
     expect(sessions.first.durationSeconds, 600);
     expect(sessions.first.linkedTaskTitle, 'Write tests');
-    pomoVm3.dispose();
+    pomoVm2.dispose();
+  });
+
+  test('Pomodoro relaunch after force-quit past target end time stays paused without logging fake completion', () async {
+    final deps = await HomeBaseDependencies.inMemory();
+    addTearDown(deps.dispose);
+
+    var fakeNow = DateTime(2026, 12, 26, 10, 0, 0);
+    final pomoVm1 = PomodoroViewModel(
+      repository: deps.pomodoroRepository,
+      nowProvider: () => fakeNow,
+    );
+    await pomoVm1.init();
+    pomoVm1.updateTimerDurations(
+      focusMinutes: 10,
+      shortBreakMinutes: 5,
+      longBreakMinutes: 15,
+    );
+    pomoVm1.startTimer();
+    await pomoVm1.flush();
+    pomoVm1.dispose();
+
+    // App killed and relaunched 2 hours later -> paused at last known remaining time, not completed.
+    fakeNow = fakeNow.add(const Duration(hours: 2));
+    final pomoVm2 = PomodoroViewModel(
+      repository: deps.pomodoroRepository,
+      nowProvider: () => fakeNow,
+    );
+    await pomoVm2.init();
+    expect(pomoVm2.state.isRunning, isFalse);
+    expect(pomoVm2.state.targetEndTime, isNull);
+    expect(pomoVm2.state.hasCompletedSession, isFalse);
+    expect(pomoVm2.state.remainingSeconds, 600);
+    expect(await deps.pomodoroRepository.loadSessions(), isEmpty);
+    pomoVm2.dispose();
   });
 
   test('Expense Tracker reconciles transfers, dynamic budgets, account deletes, and month rollover', () async {

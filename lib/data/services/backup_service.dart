@@ -98,6 +98,25 @@ class BackupService {
     };
     final pomoAt = _pomodoroRepository.getPomodoroPrefsUpdatedAt();
 
+    final targetEndMs = pomoState.isRunning
+        ? pomoState.targetEndTime?.toUtc().millisecondsSinceEpoch
+        : null;
+    final isActiveRunning = pomoState.isRunning && targetEndMs != null;
+    final pomoTimerState = <String, Object?>{
+      'mode': pomoState.mode.name,
+      'isRunning': isActiveRunning,
+      'remainingSeconds': isActiveRunning ? null : pomoState.remainingSeconds,
+      'targetEndTimeMs': targetEndMs,
+      'hasCompletedSession': pomoState.hasCompletedSession,
+      'sessionIndex': pomoState.sessionIndex,
+      'linkedTaskId': pomoState.linkedTaskId,
+      'linkedTaskTitle': pomoState.linkedTaskTitle,
+      'linkedTaskSubtitle': pomoState.linkedTaskSubtitle,
+      'linkedTaskBadge': pomoState.linkedTaskBadge,
+      'linkedTaskType': pomoState.linkedTaskType.name,
+    };
+    final pomoTimerAt = _pomodoroRepository.getPomodoroTimerStateUpdatedAt();
+
     final tables = await _readAllTablesMap(includeUpdatedAt: true);
     final tombstoneRows = await _database.select(_database.syncTombstones).get();
 
@@ -111,6 +130,8 @@ class BackupService {
       myDayPrefsUpdatedAt: myDayAt,
       pomodoroPrefs: pomoPrefs,
       pomodoroPrefsUpdatedAt: pomoAt,
+      pomodoroTimerState: pomoTimerState,
+      pomodoroTimerStateUpdatedAt: pomoTimerAt,
       tables: tables,
       tombstones: [
         for (final t in tombstoneRows)
@@ -173,51 +194,141 @@ class BackupService {
             payload.myDayPrefsUpdatedAt.toUtc().millisecondsSinceEpoch,
           ));
 
-      // Apply synced Pomodoro duration/chime prefs without disturbing active timer
+      // Apply synced Pomodoro config & live timer state (preserving local DND).
       final pomoMap = payload.pomodoroPrefs;
-      if (pomoMap.isNotEmpty) {
+      final timerMap = payload.pomodoroTimerState;
+      if (pomoMap.isNotEmpty || timerMap.isNotEmpty) {
         final localSettings = _settingsRepository.load();
         final currentPomo = _pomodoroRepository.loadState(
           fallbackDnd: localSettings.autoDnd,
         );
-        final nextFocus =
-            ((pomoMap['focusMinutes'] as num?)?.toInt() ??
-                    currentPomo.focusMinutes)
-                .clamp(1, 120);
-        final nextShort =
-            ((pomoMap['shortBreakMinutes'] as num?)?.toInt() ??
-                    currentPomo.shortBreakMinutes)
-                .clamp(1, 60);
-        final nextLong =
-            ((pomoMap['longBreakMinutes'] as num?)?.toInt() ??
-                    currentPomo.longBreakMinutes)
-                .clamp(1, 90);
-        final nextTotal =
-            (pomoMap['totalSessions'] as num?)?.toInt() ??
-            currentPomo.totalSessions;
-        final nextChime =
-            pomoMap['chimeEnabled'] as bool? ?? currentPomo.chimeEnabled;
+        var nextPomo = currentPomo;
 
-        final wasIdleAtFullDuration =
-            !currentPomo.isRunning &&
-            currentPomo.remainingSeconds == currentPomo.totalSeconds;
-        final updatedPomo = currentPomo.copyWith(
-          focusMinutes: nextFocus,
-          shortBreakMinutes: nextShort,
-          longBreakMinutes: nextLong,
-          totalSessions: nextTotal,
-          chimeEnabled: nextChime,
-        );
-        final nextRemaining = wasIdleAtFullDuration
-            ? updatedPomo.minutesForMode(updatedPomo.mode) * 60
-            : currentPomo.remainingSeconds;
+        if (pomoMap.isNotEmpty) {
+          final nextFocus =
+              ((pomoMap['focusMinutes'] as num?)?.toInt() ??
+                      nextPomo.focusMinutes)
+                  .clamp(1, 120);
+          final nextShort =
+              ((pomoMap['shortBreakMinutes'] as num?)?.toInt() ??
+                      nextPomo.shortBreakMinutes)
+                  .clamp(1, 60);
+          final nextLong =
+              ((pomoMap['longBreakMinutes'] as num?)?.toInt() ??
+                      nextPomo.longBreakMinutes)
+                  .clamp(1, 90);
+          final nextTotal =
+              (pomoMap['totalSessions'] as num?)?.toInt() ??
+              nextPomo.totalSessions;
+          final nextChime =
+              pomoMap['chimeEnabled'] as bool? ?? nextPomo.chimeEnabled;
 
-        await _pomodoroRepository.saveState(
-          updatedPomo.copyWith(remainingSeconds: nextRemaining),
-        );
-        await _pomodoroRepository.setPomodoroPrefsUpdatedAt(
-          payload.pomodoroPrefsUpdatedAt,
-        );
+          final wasIdleAtFullDuration =
+              timerMap.isEmpty &&
+              !nextPomo.isRunning &&
+              nextPomo.remainingSeconds == nextPomo.totalSeconds;
+
+          nextPomo = nextPomo.copyWith(
+            focusMinutes: nextFocus,
+            shortBreakMinutes: nextShort,
+            longBreakMinutes: nextLong,
+            totalSessions: nextTotal,
+            chimeEnabled: nextChime,
+          );
+          if (wasIdleAtFullDuration) {
+            nextPomo = nextPomo.copyWith(
+              remainingSeconds: nextPomo.minutesForMode(nextPomo.mode) * 60,
+            );
+          }
+          await _pomodoroRepository.setPomodoroPrefsUpdatedAt(
+            payload.pomodoroPrefsUpdatedAt,
+          );
+        }
+
+        if (timerMap.isNotEmpty) {
+          final modeName = timerMap['mode'] as String?;
+          final parsedMode = PomodoroMode.values.firstWhere(
+            (m) => m.name == modeName,
+            orElse: () => nextPomo.mode,
+          );
+          final nextSessionIndex =
+              ((timerMap['sessionIndex'] as num?)?.toInt() ??
+                      nextPomo.sessionIndex)
+                  .clamp(1, 4);
+          final nextHasCompleted =
+              timerMap['hasCompletedSession'] as bool? ?? false;
+          final rawLinkedTaskId = timerMap['linkedTaskId'] as String?;
+          final nextLinkedTaskId =
+              (rawLinkedTaskId != null && rawLinkedTaskId.isNotEmpty)
+              ? rawLinkedTaskId
+              : null;
+          final nextLinkedTaskTitle =
+              (timerMap['linkedTaskTitle'] as String?) ??
+              nextPomo.linkedTaskTitle;
+          final nextLinkedTaskSubtitle =
+              (timerMap['linkedTaskSubtitle'] as String?) ??
+              nextPomo.linkedTaskSubtitle;
+          final nextLinkedTaskBadge =
+              (timerMap['linkedTaskBadge'] as String?) ??
+              nextPomo.linkedTaskBadge;
+          final typeName = timerMap['linkedTaskType'] as String?;
+          final nextLinkedTaskType = PomodoroFocusTargetType.values.firstWhere(
+            (t) => t.name == typeName,
+            orElse: () => nextPomo.linkedTaskType,
+          );
+
+          final remoteTargetEndMs =
+              (timerMap['targetEndTimeMs'] as num?)?.toInt();
+          final remoteTargetEnd = remoteTargetEndMs != null
+              ? DateTime.fromMillisecondsSinceEpoch(remoteTargetEndMs)
+              : null;
+          final remoteIsRunning =
+              (timerMap['isRunning'] as bool? ?? false) &&
+              remoteTargetEnd != null;
+
+          final basePomo = nextPomo.copyWith(
+            mode: parsedMode,
+            sessionIndex: nextSessionIndex,
+            dndEnabled: currentPomo.dndEnabled,
+            linkedTaskId: nextLinkedTaskId,
+            clearLinkedTaskId: nextLinkedTaskId == null,
+            linkedTaskTitle: nextLinkedTaskTitle,
+            linkedTaskSubtitle: nextLinkedTaskSubtitle,
+            linkedTaskBadge: nextLinkedTaskBadge,
+            linkedTaskType: nextLinkedTaskType,
+          );
+          final modeTotalSeconds = basePomo.minutesForMode(parsedMode) * 60;
+
+          if (remoteIsRunning) {
+            final computedRemaining = remoteTargetEnd
+                .difference(_nowProvider())
+                .inSeconds
+                .clamp(0, modeTotalSeconds);
+            nextPomo = basePomo.copyWith(
+              isRunning: true,
+              hasCompletedSession: false,
+              remainingSeconds: computedRemaining,
+              targetEndTime: remoteTargetEnd,
+            );
+          } else {
+            final nextRemaining =
+                ((timerMap['remainingSeconds'] as num?)?.toInt() ??
+                        modeTotalSeconds)
+                    .clamp(0, 120 * 60);
+            nextPomo = basePomo.copyWith(
+              isRunning: false,
+              hasCompletedSession: nextHasCompleted,
+              remainingSeconds: nextRemaining,
+              clearTargetEndTime: true,
+            );
+          }
+
+          await _pomodoroRepository.setPomodoroTimerStateUpdatedAt(
+            payload.pomodoroTimerStateUpdatedAt,
+          );
+        }
+
+        await _pomodoroRepository.saveState(nextPomo, markSynced: false);
       }
     }
 
@@ -280,6 +391,7 @@ class BackupService {
     await _settingsRepository.setSyncedSettingsUpdatedAt(importTimeUtc);
     await _pomodoroRepository.saveState(parsedPomoState);
     await _pomodoroRepository.setPomodoroPrefsUpdatedAt(importTimeUtc);
+    await _pomodoroRepository.setPomodoroTimerStateUpdatedAt(importTimeUtc);
 
     if (myDayMap is Map<String, dynamic>) {
       final activeId = myDayMap['activeProfileId'] as String?;

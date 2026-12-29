@@ -410,6 +410,8 @@ class SettingsView extends StatelessWidget {
       context: context,
       builder: (dialogContext) {
         final colors = dialogContext.colors;
+        final isMacOs =
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
         return AlertDialog(
           backgroundColor: colors.surfaceContainerLowest,
           shape: RoundedRectangleBorder(
@@ -417,11 +419,15 @@ class SettingsView extends StatelessWidget {
             side: BorderSide(color: colors.outlineVariant),
           ),
           title: Text(
-            'Allow Do Not Disturb Access?',
+            isMacOs
+                ? 'Set Up macOS Do Not Disturb?'
+                : 'Allow Do Not Disturb Access?',
             style: HomeBaseTypography.titleLg(color: colors.onSurface),
           ),
           content: Text(
-            'To silence notifications automatically during Pomodoro focus sessions and restore them afterward, grant Do Not Disturb access to HomeBase.',
+            isMacOs
+                ? 'macOS requires a one-time Apple Shortcut ("HomeBase DND") so HomeBase can toggle Do Not Disturb silently in the background during focus sessions. Tap Install Shortcut and click Add Shortcut (or Replace if updating).'
+                : 'To silence notifications automatically during Pomodoro focus sessions and restore them afterward, grant Do Not Disturb access to HomeBase.',
             style: HomeBaseTypography.bodyMd(color: colors.onSurfaceVariant),
           ),
           actions: [
@@ -431,7 +437,7 @@ class SettingsView extends StatelessWidget {
             ),
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Open Settings'),
+              child: Text(isMacOs ? 'Install Shortcut' : 'Open Settings'),
             ),
           ],
         );
@@ -526,6 +532,62 @@ class SettingsView extends StatelessWidget {
     );
     if (chosen != null) {
       viewModel.setCurrency(chosen.$1, chosen.$2);
+    }
+  }
+
+  Future<void> _pickSyncInterval(BuildContext context) async {
+    final chosen = await showHomeBaseBottomSheet<int>(
+      context: context,
+      builder: (sheetContext) {
+        final colors = sheetContext.colors;
+        final current = viewModel.settings.syncIntervalMinutes;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.gutterMd,
+            8,
+            AppTokens.gutterMd,
+            AppTokens.gutterMd,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Auto-Sync Interval',
+                style: HomeBaseTypography.titleLg(color: colors.onSurface),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Choose how often this device checks Google Drive in the background',
+                style: HomeBaseTypography.bodyMd(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (final minutes in AppSettings.syncIntervalOptions)
+                ListTile(
+                  key: Key('sync-interval-option-$minutes'),
+                  title: Text(AppSettings.formatSyncInterval(minutes)),
+                  subtitle: Text(
+                    minutes == 0
+                        ? 'Only sync when editing, pulling to refresh, or tapping Sync Now'
+                        : 'Also auto-syncs shortly after edits',
+                  ),
+                  trailing: current == minutes
+                      ? Icon(Icons.check, color: colors.primary)
+                      : null,
+                  onTap: () => Navigator.of(sheetContext).pop(minutes),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (chosen != null) {
+      viewModel.setSyncIntervalMinutes(chosen);
+      syncController?.setPeriodicInterval(
+        AppSettings(syncIntervalMinutes: chosen).syncIntervalDuration,
+      );
     }
   }
 
@@ -1168,47 +1230,62 @@ class SettingsView extends StatelessWidget {
                             padding: EdgeInsets.zero,
                             child: Column(
                               children: [
-                                Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'Auto Do Not Disturb',
-                                              style: HomeBaseTypography.titleMd(
-                                                color: colors.onSurface,
+                                InkWell(
+                                  onTap:
+                                      settings.autoDnd &&
+                                          (dndService?.isSupported ?? false)
+                                      ? () => unawaited(
+                                          _maybePromptDndAccess(context),
+                                        )
+                                      : null,
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(AppTokens.radiusLg),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Auto Do Not Disturb',
+                                                style:
+                                                    HomeBaseTypography.titleMd(
+                                                      color: colors.onSurface,
+                                                    ),
                                               ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              'Silence alerts during Pomodoro',
-                                              style: HomeBaseTypography.bodyMd(
-                                                color: colors.onSurfaceVariant,
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'Silence alerts during Pomodoro',
+                                                style:
+                                                    HomeBaseTypography.bodyMd(
+                                                      color: colors
+                                                          .onSurfaceVariant,
+                                                    ),
                                               ),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      HomeBaseSwitch(
-                                        value: settings.autoDnd,
-                                        onChanged: (v) {
-                                          viewModel.toggleAutoDnd(v);
-                                          pomodoroViewModel.setDnd(v);
-                                          if (v) {
-                                            unawaited(
-                                              _maybePromptDndAccess(context),
-                                            );
-                                          }
-                                        },
-                                        semanticsLabel:
-                                            'Toggle auto do not disturb',
-                                      ),
-                                    ],
+                                        const SizedBox(width: 12),
+                                        HomeBaseSwitch(
+                                          value: settings.autoDnd,
+                                          onChanged: (v) {
+                                            viewModel.toggleAutoDnd(v);
+                                            pomodoroViewModel.setDnd(v);
+                                            if (v) {
+                                              unawaited(
+                                                _maybePromptDndAccess(context),
+                                              );
+                                            }
+                                          },
+                                          semanticsLabel:
+                                              'Toggle auto do not disturb',
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                                 Divider(
@@ -1312,7 +1389,9 @@ class SettingsView extends StatelessWidget {
                       epoch: entranceEpoch,
                       child: _CloudSyncCard(
                         syncController: syncController,
+                        syncIntervalMinutes: settings.syncIntervalMinutes,
                         onConnect: () => _handleConnectDrive(context),
+                        onPickSyncInterval: () => _pickSyncInterval(context),
                       ),
                     ),
                     const SizedBox(height: AppTokens.sectionGap),
@@ -1614,11 +1693,15 @@ class _SwatchCircle extends StatelessWidget {
 class _CloudSyncCard extends StatelessWidget {
   const _CloudSyncCard({
     required this.syncController,
+    required this.syncIntervalMinutes,
     required this.onConnect,
+    required this.onPickSyncInterval,
   });
 
   final GoogleDriveSyncController? syncController;
+  final int syncIntervalMinutes;
   final VoidCallback onConnect;
+  final VoidCallback onPickSyncInterval;
 
   String _formatSyncStatus(DateTime? lastSyncedAt) {
     if (lastSyncedAt == null) return 'Connected · Ready to sync';
@@ -1628,6 +1711,13 @@ class _CloudSyncCard extends StatelessWidget {
     if (diff.inDays < 1) return 'Synced ${diff.inHours}h ago';
     return 'Synced ${diff.inDays}d ago';
   }
+
+  String _helperText(int minutes) => switch (minutes) {
+    <= 0 => 'Auto-syncs on edits or pull to refresh (periodic off).',
+    1 => 'Auto-syncs on edits, every 1 min, or pull to refresh.',
+    60 => 'Auto-syncs on edits, every 1 hour, or pull to refresh.',
+    _ => 'Auto-syncs on edits, every $minutes min, or pull to refresh.',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1676,118 +1766,177 @@ class _CloudSyncCard extends StatelessWidget {
 
             return HomeBaseCard(
               key: const Key('google-drive-sync-row'),
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.zero,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: isConnected
-                              ? hb.surfaceVariantTint
-                              : colors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(
-                            AppTokens.radiusMd,
-                          ),
-                          border: Border.all(color: colors.outlineVariant),
-                        ),
-                        child: isSyncing
-                            ? Padding(
-                                padding: const EdgeInsets.all(10),
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colors.primary,
-                                ),
-                              )
-                            : Icon(
-                                isError
-                                    ? Icons.cloud_off_outlined
-                                    : (isConnected
-                                          ? Icons.cloud_done_outlined
-                                          : Icons.add_to_drive_outlined),
-                                size: 20,
-                                color: isError
-                                    ? colors.error
-                                    : (isConnected
-                                          ? colors.primary
-                                          : colors.onSurfaceVariant),
-                              ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Sync with Google Drive',
-                              style: HomeBaseTypography.titleMd(
-                                color: colors.onSurface,
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: isConnected
+                                    ? hb.surfaceVariantTint
+                                    : colors.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(
+                                  AppTokens.radiusMd,
+                                ),
+                                border: Border.all(
+                                  color: colors.outlineVariant,
+                                ),
                               ),
+                              child: isSyncing
+                                  ? Padding(
+                                      padding: const EdgeInsets.all(10),
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: colors.primary,
+                                      ),
+                                    )
+                                  : Icon(
+                                      isError
+                                          ? Icons.cloud_off_outlined
+                                          : (isConnected
+                                                ? Icons.cloud_done_outlined
+                                                : Icons.add_to_drive_outlined),
+                                      size: 20,
+                                      color: isError
+                                          ? colors.error
+                                          : (isConnected
+                                                ? colors.primary
+                                                : colors.onSurfaceVariant),
+                                    ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              subtitle,
-                              style: HomeBaseTypography.bodyMd(
-                                color: subtitleColor,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Sync with Google Drive',
+                                    style: HomeBaseTypography.titleMd(
+                                      color: colors.onSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    subtitle,
+                                    style: HomeBaseTypography.bodyMd(
+                                      color: subtitleColor,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Auto-syncs on edits, every 15 min, or pull to refresh.',
-                    style: HomeBaseTypography.labelSm(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  if (!isConnected)
-                    FilledButton.tonalIcon(
-                      key: const Key('google-drive-connect-button'),
-                      onPressed: controller == null ? null : onConnect,
-                      icon: const Icon(Icons.login, size: 18),
-                      label: const Text('Connect Google Drive'),
-                      style: FilledButton.styleFrom(
-                        shape: const StadiumBorder(),
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                      ),
-                    )
-                  else
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            key: const Key('google-drive-sync-now-button'),
-                            onPressed: isSyncing
-                                ? null
-                                : () => unawaited(
-                                    controller!.syncNow(userInitiated: true),
-                                  ),
-                            icon: const Icon(Icons.sync, size: 18),
-                            label: Text(isSyncing ? 'Syncing…' : 'Sync Now'),
-                            style: OutlinedButton.styleFrom(
+                        const SizedBox(height: 10),
+                        Text(
+                          _helperText(syncIntervalMinutes),
+                          style: HomeBaseTypography.labelSm(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        if (!isConnected)
+                          FilledButton.tonalIcon(
+                            key: const Key('google-drive-connect-button'),
+                            onPressed: controller == null ? null : onConnect,
+                            icon: const Icon(Icons.login, size: 18),
+                            label: const Text('Connect Google Drive'),
+                            style: FilledButton.styleFrom(
                               shape: const StadiumBorder(),
                               padding: const EdgeInsets.symmetric(vertical: 11),
                             ),
+                          )
+                        else
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  key: const Key(
+                                    'google-drive-sync-now-button',
+                                  ),
+                                  onPressed: isSyncing
+                                      ? null
+                                      : () => unawaited(
+                                          controller!.syncNow(
+                                            userInitiated: true,
+                                          ),
+                                        ),
+                                  icon: const Icon(Icons.sync, size: 18),
+                                  label: Text(
+                                    isSyncing ? 'Syncing…' : 'Sync Now',
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    shape: const StadiumBorder(),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 11,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              TextButton(
+                                key: const Key(
+                                  'google-drive-disconnect-button',
+                                ),
+                                onPressed: isSyncing
+                                    ? null
+                                    : () => unawaited(controller!.disconnect()),
+                                child: const Text('Disconnect'),
+                              ),
+                            ],
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        TextButton(
-                          key: const Key('google-drive-disconnect-button'),
-                          onPressed: isSyncing
-                              ? null
-                              : () => unawaited(controller!.disconnect()),
-                          child: const Text('Disconnect'),
-                        ),
                       ],
                     ),
+                  ),
+                  Divider(color: colors.outlineVariant, height: 1),
+                  InkWell(
+                    key: const Key('sync-interval-row'),
+                    onTap: onPickSyncInterval,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Auto-Sync Interval',
+                                  style: HomeBaseTypography.titleMd(
+                                    color: colors.onSurface,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                HomeBaseAnimatedText(
+                                  AppSettings.formatSyncInterval(
+                                    syncIntervalMinutes,
+                                  ),
+                                  style: HomeBaseTypography.bodyMd(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 20,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             );

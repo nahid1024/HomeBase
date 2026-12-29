@@ -1,7 +1,6 @@
 import AuthenticationServices
 import Cocoa
 import FlutterMacOS
-import IOKit.pwr_mgt
 import UniformTypeIdentifiers
 import UserNotifications
 
@@ -9,17 +8,25 @@ final class PlatformServicesPlugin: NSObject, ASWebAuthenticationPresentationCon
   private let notificationsChannel: FlutterMethodChannel
   private let backupChannel: FlutterMethodChannel
   private let chimeChannel: FlutterMethodChannel
-  private let displayChannel: FlutterMethodChannel
   private let oauthChannel: FlutterMethodChannel
+  private let dndChannel: FlutterMethodChannel
 
   private let onOpenFullApp: () -> Void
   private let onModalPanelStateChanged: (Bool) -> Void
 
   private var pendingLaunchDestination: String?
   private var isBackupPanelOpen = false
-  private var displayAssertionID: IOPMAssertionID = 0
-  private var hasDisplayAssertion = false
   private var activeOAuthSession: ASWebAuthenticationSession?
+  private let dndQueue = DispatchQueue(label: "com.homebase.homebase.dnd")
+  private static let dndActiveDefaultsKey = "hb.macos.dndActiveByHomeBase"
+  private var didEnableDndByHomeBase: Bool = UserDefaults.standard.bool(
+    forKey: "hb.macos.dndActiveByHomeBase"
+  )
+
+  private enum DndShortcutTarget {
+    case single(name: String)
+    case pair
+  }
 
   init(
     messenger: FlutterBinaryMessenger,
@@ -41,12 +48,12 @@ final class PlatformServicesPlugin: NSObject, ASWebAuthenticationPresentationCon
       name: "com.homebase.homebase/chime",
       binaryMessenger: messenger
     )
-    displayChannel = FlutterMethodChannel(
-      name: "com.homebase.homebase/display",
-      binaryMessenger: messenger
-    )
     oauthChannel = FlutterMethodChannel(
       name: "com.homebase.homebase/macos_oauth",
+      binaryMessenger: messenger
+    )
+    dndChannel = FlutterMethodChannel(
+      name: "com.homebase.homebase/dnd",
       binaryMessenger: messenger
     )
 
@@ -68,12 +75,12 @@ final class PlatformServicesPlugin: NSObject, ASWebAuthenticationPresentationCon
       self?.handleChimeCall(call, result: result)
     }
 
-    displayChannel.setMethodCallHandler { [weak self] call, result in
-      self?.handleDisplayCall(call, result: result)
-    }
-
     oauthChannel.setMethodCallHandler { [weak self] call, result in
       self?.handleOAuthCall(call, result: result)
+    }
+
+    dndChannel.setMethodCallHandler { [weak self] call, result in
+      self?.handleDndCall(call, result: result)
     }
   }
 
@@ -85,7 +92,69 @@ final class PlatformServicesPlugin: NSObject, ASWebAuthenticationPresentationCon
   }
 
   func cleanup() {
-    releaseDisplayAssertion()
+    pauseRunningPomodoroOnTerminate()
+    dndQueue.sync {
+      guard didEnableDndByHomeBase else { return }
+      setDndActiveFlag(false)
+      _ = setMacOsDnd(enabled: false)
+    }
+  }
+
+  private func setDndActiveFlag(_ active: Bool) {
+    didEnableDndByHomeBase = active
+    UserDefaults.standard.set(active, forKey: Self.dndActiveDefaultsKey)
+    UserDefaults.standard.synchronize()
+  }
+
+  private func pauseRunningPomodoroOnTerminate() {
+    let defaults = UserDefaults.standard
+    guard defaults.bool(forKey: "flutter.hb.pomodoro.isRunning") else { return }
+
+    let mode = defaults.string(forKey: "flutter.hb.pomodoro.mode") ?? "focus"
+    let focusMins = max(
+      1,
+      min(120, defaults.object(forKey: "flutter.hb.pomodoro.focusMinutes") as? Int ?? 25)
+    )
+    let shortMins = max(
+      1,
+      min(60, defaults.object(forKey: "flutter.hb.pomodoro.shortBreakMinutes") as? Int ?? 5)
+    )
+    let longMins = max(
+      1,
+      min(90, defaults.object(forKey: "flutter.hb.pomodoro.longBreakMinutes") as? Int ?? 15)
+    )
+    let totalSeconds: Int
+    switch mode {
+    case "shortBreak":
+      totalSeconds = shortMins * 60
+    case "longBreak":
+      totalSeconds = longMins * 60
+    default:
+      totalSeconds = focusMins * 60
+    }
+
+    let rawFallback =
+      defaults.object(forKey: "flutter.hb.pomodoro.remainingSeconds") as? Int ?? totalSeconds
+    let safeFallback = max(1, min(totalSeconds, rawFallback > 0 ? rawFallback : totalSeconds))
+    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+    let remaining: Int
+    if let targetEndNum = defaults.object(forKey: "flutter.hb.pomodoro.targetEndTimeMs") as? NSNumber {
+      let diffSec = Int((targetEndNum.int64Value - nowMs) / 1000)
+      remaining = diffSec > 0 ? min(totalSeconds, diffSec) : safeFallback
+    } else {
+      remaining = safeFallback
+    }
+
+    defaults.set(false, forKey: "flutter.hb.pomodoro.isRunning")
+    defaults.set(remaining, forKey: "flutter.hb.pomodoro.remainingSeconds")
+    defaults.removeObject(forKey: "flutter.hb.pomodoro.targetEndTimeMs")
+    defaults.set(nowMs, forKey: "flutter.hb.sync.pomodoroTimerStateUpdatedAt")
+    defaults.synchronize()
+
+    let center = UNUserNotificationCenter.current()
+    let identifier = "pomodoro-complete"
+    center.removePendingNotificationRequests(withIdentifiers: [identifier])
+    center.removeDeliveredNotifications(withIdentifiers: [identifier])
   }
 
   // MARK: - Notifications
@@ -345,51 +414,160 @@ final class PlatformServicesPlugin: NSObject, ASWebAuthenticationPresentationCon
     }
   }
 
-  // MARK: - Display Wake Lock
-
-  private func handleDisplayCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-    guard call.method == "setKeepScreenOn" else {
-      result(FlutterMethodNotImplemented)
-      return
-    }
-    let enabled = (call.arguments as? [String: Any])?["enabled"] as? Bool ?? false
-    if enabled {
-      acquireDisplayAssertion()
-    } else {
-      releaseDisplayAssertion()
-    }
-    result(nil)
-  }
-
   private func activateApp() {
-    if #available(macOS 14.0, *) {
-      NSApp.activate()
-    } else {
-      NSApp.activate(ignoringOtherApps: true)
-    }
-    NSRunningApplication.current.activate()
-  }
-
-  private func acquireDisplayAssertion() {
-    guard !hasDisplayAssertion else { return }
-    var assertionID: IOPMAssertionID = 0
-    let status = IOPMAssertionCreateWithName(
-      kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-      IOPMAssertionLevel(kIOPMAssertionLevelOn),
-      "HomeBase active session" as CFString,
-      &assertionID
+    NSApp.activate(ignoringOtherApps: true)
+    NSRunningApplication.current.activate(
+      options: [.activateAllWindows, .activateIgnoringOtherApps]
     )
-    if status == kIOReturnSuccess {
-      displayAssertionID = assertionID
-      hasDisplayAssertion = true
+  }
+
+  // MARK: - Do Not Disturb (macOS Focus via Shortcuts Events)
+
+  private func handleDndCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "hasPolicyAccess":
+      dndQueue.async { [weak self] in
+        let available = self?.detectDndShortcutTarget() != nil
+        DispatchQueue.main.async {
+          result(available)
+        }
+      }
+
+    case "openPolicyAccessSettings":
+      DispatchQueue.main.async {
+        // Close the floating menu bar popover so it does not cover Shortcuts.app.
+        (NSApp.delegate as? AppDelegate)?.menuBarController?.closePopover()
+        if let shortcutUrl = Bundle.main.url(
+          forResource: "HomeBase DND",
+          withExtension: "shortcut"
+        ) {
+          NSWorkspace.shared.open(shortcutUrl)
+        } else if let appUrl = URL(string: "shortcuts://") {
+          NSWorkspace.shared.open(appUrl)
+        }
+        result(nil)
+      }
+
+    case "enableFocusDnd":
+      dndQueue.async { [weak self] in
+        guard let self = self else {
+          DispatchQueue.main.async { result(false) }
+          return
+        }
+        let ok = self.setMacOsDnd(enabled: true)
+        if ok {
+          self.setDndActiveFlag(true)
+        }
+        DispatchQueue.main.async {
+          result(ok)
+        }
+      }
+
+    case "restorePreviousDnd":
+      dndQueue.async { [weak self] in
+        guard let self = self else {
+          DispatchQueue.main.async { result(nil) }
+          return
+        }
+        if self.didEnableDndByHomeBase {
+          self.setDndActiveFlag(false)
+          _ = self.setMacOsDnd(enabled: false)
+        }
+        DispatchQueue.main.async {
+          result(nil)
+        }
+      }
+
+    default:
+      result(FlutterMethodNotImplemented)
     }
   }
 
-  private func releaseDisplayAssertion() {
-    guard hasDisplayAssertion else { return }
-    IOPMAssertionRelease(displayAssertionID)
-    displayAssertionID = 0
-    hasDisplayAssertion = false
+  private func detectDndShortcutTarget() -> DndShortcutTarget? {
+    // v2 bundled "HomeBase DND" has 6 actions (Get Text from Input + If + Set Focus On +
+    // Otherwise + Set Focus Off + End If). Earlier 5-action builds lacked string coercion
+    // on Shortcut Input and failed with AppleScript error -1753; require >= 6 actions so
+    // users with the older shortcut are prompted to replace it. Also support "HomeBase DND 1"
+    // etc. if the user chose "Keep Both" when importing, and the explicit On/Off pair.
+    let source = """
+    tell application id "com.apple.shortcuts.events"
+      if exists shortcut "HomeBase DND" then
+        if (action count of shortcut "HomeBase DND") >= 6 then
+          return "single:HomeBase DND"
+        end if
+      end if
+      set bestMatch to ""
+      repeat with s in (every shortcut)
+        set sName to name of s
+        if sName starts with "HomeBase DND " and sName is not "HomeBase DND On" and sName is not "HomeBase DND Off" then
+          if (action count of s) >= 6 then
+            set bestMatch to sName
+          end if
+        end if
+      end repeat
+      if bestMatch is not "" then
+        return "single:" & bestMatch
+      end if
+      if (exists shortcut "HomeBase DND On") and (exists shortcut "HomeBase DND Off") then
+        return "pair"
+      end if
+      return ""
+    end tell
+    """
+    var error: NSDictionary?
+    guard let script = NSAppleScript(source: source) else { return nil }
+    let output = script.executeAndReturnError(&error)
+    if let error = error {
+      NSLog("HomeBase DND detect error: %@", error)
+      return nil
+    }
+    guard let raw = output.stringValue, !raw.isEmpty else {
+      return nil
+    }
+    if raw == "pair" {
+      return .pair
+    }
+    if raw.hasPrefix("single:") {
+      let name = String(raw.dropFirst("single:".count))
+      return name.isEmpty ? nil : .single(name: name)
+    }
+    return nil
+  }
+
+  private static func escapeAppleScriptString(_ value: String) -> String {
+    value
+      .replacingOccurrences(of: "\\", with: "\\\\")
+      .replacingOccurrences(of: "\"", with: "\\\"")
+  }
+
+  private func setMacOsDnd(enabled: Bool) -> Bool {
+    guard let target = detectDndShortcutTarget() else { return false }
+    let source: String
+    switch target {
+    case .pair:
+      let shortcutName = enabled ? "HomeBase DND On" : "HomeBase DND Off"
+      source = """
+      tell application id "com.apple.shortcuts.events"
+        run shortcut "\(shortcutName)"
+      end tell
+      """
+    case .single(let shortcutName):
+      let escapedName = Self.escapeAppleScriptString(shortcutName)
+      let inputText = enabled ? "on" : "off"
+      source = """
+      tell application id "com.apple.shortcuts.events"
+        run shortcut "\(escapedName)" with input "\(inputText)"
+      end tell
+      """
+    }
+    var error: NSDictionary?
+    guard let script = NSAppleScript(source: source) else { return false }
+    _ = script.executeAndReturnError(&error)
+    if let error = error {
+      NSLog("HomeBase DND run error (enabled=%@): %@", enabled ? "true" : "false", error)
+      return false
+    }
+    return true
   }
 
   // MARK: - Native OAuth (ASWebAuthenticationSession)

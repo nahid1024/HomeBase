@@ -2,13 +2,16 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:homebase/data/database/app_database.dart' as db;
 import 'package:homebase/data/homebase_dependencies.dart';
 import 'package:homebase/data/services/google_drive_auth_service.dart';
 import 'package:homebase/data/services/google_drive_remote_store.dart';
 import 'package:homebase/data/services/sync_merge_engine.dart';
 import 'package:homebase/domain/models/app_settings.dart';
+import 'package:homebase/domain/models/pomodoro_models.dart';
 import 'package:homebase/ui/core/theme/app_themes.dart';
 import 'package:homebase/ui/features/sync/google_drive_sync_controller.dart';
 import 'package:http/http.dart' as http;
@@ -640,6 +643,230 @@ void main() {
       expect(controller.isConnected, isFalse);
       expect(controller.state, GoogleDriveSyncState.disconnected);
     });
+
+    test('live Pomodoro timer state syncs running timer, linked task, pause, and deduplicates completion across devices', () async {
+      var nowA = DateTime.utc(2026, 12, 29, 14, 0, 0);
+      var nowB = nowA.add(const Duration(seconds: 10));
+      final remoteStore = InMemoryGoogleDriveRemoteStore();
+      final authService = _FakeGoogleDriveAuthService();
+
+      final depsA = await HomeBaseDependencies.inMemory(
+        prefsOverride: _MemorySharedPreferences(),
+        googleDriveAuthService: authService,
+        googleDriveRemoteStore: remoteStore,
+        nowProvider: () => nowA,
+      );
+      addTearDown(depsA.dispose);
+      final vmsA = await depsA.createHydratedViewModels(nowProvider: () => nowA);
+      addTearDown(vmsA.dispose);
+
+      final depsB = await HomeBaseDependencies.inMemory(
+        prefsOverride: _MemorySharedPreferences(),
+        googleDriveAuthService: authService,
+        googleDriveRemoteStore: remoteStore,
+        nowProvider: () => nowB,
+      );
+      addTearDown(depsB.dispose);
+      final vmsB = await depsB.createHydratedViewModels(nowProvider: () => nowB);
+      addTearDown(vmsB.dispose);
+
+      // Device A turns on local DND, links a task, and starts focus timer.
+      vmsA.settings.toggleAutoDnd(true);
+      vmsA.pomodoro.setDnd(true);
+      vmsA.pomodoro.setFocusTarget(
+        id: 'todo-1',
+        title: 'Write Spec',
+        subtitle: 'MyDay To-Do',
+        badge: '1/4',
+        type: PomodoroFocusTargetType.todo,
+      );
+      vmsA.pomodoro.startTimer();
+      final expectedEndMs =
+          vmsA.pomodoro.state.targetEndTime!.millisecondsSinceEpoch;
+
+      final ctrlA = GoogleDriveSyncController(
+        authService: authService,
+        remoteStore: remoteStore,
+        backupService: depsA.backupService,
+        changeTracker: depsA.changeTracker,
+        prefs: depsA.prefs,
+        nowProvider: () => nowA,
+        onBeforeSync: vmsA.flushAll,
+        onRemoteApplied: vmsA.reloadAll,
+      );
+      addTearDown(ctrlA.dispose);
+      expect(await ctrlA.connect(), isTrue);
+
+      final ctrlB = GoogleDriveSyncController(
+        authService: authService,
+        remoteStore: remoteStore,
+        backupService: depsB.backupService,
+        changeTracker: depsB.changeTracker,
+        prefs: depsB.prefs,
+        nowProvider: () => nowB,
+        onBeforeSync: vmsB.flushAll,
+        onRemoteApplied: vmsB.reloadAll,
+      );
+      addTearDown(ctrlB.dispose);
+      expect(await ctrlB.connect(), isTrue);
+
+      // Device B adopts running timer (10s elapsed -> 1490s remaining) and linked task,
+      // while keeping its own local DND setting false.
+      expect(vmsB.pomodoro.state.isRunning, isTrue);
+      expect(vmsB.pomodoro.state.remainingSeconds, 1490);
+      expect(
+        vmsB.pomodoro.state.targetEndTime?.millisecondsSinceEpoch,
+        expectedEndMs,
+      );
+      expect(vmsB.pomodoro.state.linkedTaskTitle, 'Write Spec');
+      expect(vmsB.pomodoro.state.linkedTaskId, 'todo-1');
+      expect(vmsB.pomodoro.state.dndEnabled, isFalse);
+
+      // Immediate re-sync on Device B must not cause ping-pong local/remote writes.
+      final exportedBefore = await depsB.backupService.exportSyncPayload(
+        deviceId: 'b',
+      );
+      final remoteCurrent = SyncPayload.fromJsonString(
+        remoteStore.currentFile!.content,
+      );
+      final noOpMerge = SyncMergeEngine.merge(
+        exportedBefore,
+        remoteCurrent,
+        now: nowB,
+      );
+      expect(noOpMerge.localChanged, isFalse);
+      expect(noOpMerge.remoteChanged, isFalse);
+
+      // Device A pauses at t+20s -> Device B adopts paused state on sync.
+      nowA = nowA.add(const Duration(seconds: 20));
+      vmsA.pomodoro.pauseTimer();
+      nowA = nowA.add(const Duration(seconds: 1));
+      expect(await ctrlA.syncNow(userInitiated: true), isTrue);
+
+      nowB = nowA.add(const Duration(seconds: 2));
+      expect(await ctrlB.syncNow(userInitiated: true), isTrue);
+      expect(vmsB.pomodoro.state.isRunning, isFalse);
+      expect(vmsB.pomodoro.state.remainingSeconds, 1480);
+      expect(vmsB.pomodoro.state.targetEndTime, isNull);
+
+      // Resuming on Device A and letting both devices complete produces one deduplicated session log.
+      vmsA.pomodoro.startTimer();
+      nowA = nowA.add(const Duration(seconds: 1));
+      expect(await ctrlA.syncNow(userInitiated: true), isTrue);
+      nowB = nowA.add(const Duration(seconds: 1));
+      expect(await ctrlB.syncNow(userInitiated: true), isTrue);
+
+      nowA = nowA.add(const Duration(seconds: 1485));
+      nowB = nowA;
+      vmsA.pomodoro.syncFromClock();
+      vmsB.pomodoro.syncFromClock();
+      await vmsA.flushAll();
+      await vmsB.flushAll();
+
+      expect(await ctrlA.syncNow(userInitiated: true), isTrue);
+      expect(await ctrlB.syncNow(userInitiated: true), isTrue);
+      final sessionsA = await depsA.pomodoroRepository.loadSessions();
+      final sessionsB = await depsB.pomodoroRepository.loadSessions();
+      expect(sessionsA.length, 1);
+      expect(sessionsB.length, 1);
+      expect(sessionsA.single.id, sessionsB.single.id);
+    });
+
+    test('sync interval setting persists locally, excludes toSyncedJson, and updates periodic timer dynamically', () async {
+      final deps = await HomeBaseDependencies.inMemory(
+        googleDriveAuthService: _FakeGoogleDriveAuthService(),
+        googleDriveRemoteStore: InMemoryGoogleDriveRemoteStore(),
+      );
+      addTearDown(deps.dispose);
+      final vms = await deps.createHydratedViewModels();
+      addTearDown(vms.dispose);
+
+      expect(vms.settings.settings.syncIntervalMinutes, 15);
+      expect(
+        vms.syncController!.periodicInterval,
+        const Duration(minutes: 15),
+      );
+      expect(
+        vms.settings.settings.toSyncedJson().containsKey('syncIntervalMinutes'),
+        isFalse,
+      );
+
+      vms.settings.setSyncIntervalMinutes(1);
+      await vms.flushAll();
+      expect(vms.settings.settings.syncIntervalMinutes, 1);
+      expect(vms.syncController!.periodicInterval, const Duration(minutes: 1));
+      expect(deps.settingsRepository.load().syncIntervalMinutes, 1);
+
+      // Manual-only (0) disables periodic timer cleanly.
+      vms.settings.setSyncIntervalMinutes(0);
+      await vms.flushAll();
+      expect(vms.settings.settings.syncIntervalMinutes, 0);
+      expect(vms.settings.settings.syncIntervalDuration, isNull);
+      expect(vms.syncController!.periodicInterval, isNull);
+    });
+
+    test('quitting while running and relaunching stays paused even when remote Google Drive still holds running state', () async {
+      var now = DateTime.utc(2026, 12, 29, 13, 0, 0);
+      final remoteStore = InMemoryGoogleDriveRemoteStore();
+      final authService = _FakeGoogleDriveAuthService();
+
+      final deps = await HomeBaseDependencies.inMemory(
+        googleDriveAuthService: authService,
+        googleDriveRemoteStore: remoteStore,
+        nowProvider: () => now,
+      );
+      addTearDown(deps.dispose);
+
+      // Session 1: start timer and sync running state to Drive.
+      final vms1 = await deps.createHydratedViewModels(nowProvider: () => now);
+      vms1.pomodoro.startTimer();
+      await vms1.flushAll();
+      expect(vms1.pomodoro.state.isRunning, isTrue);
+
+      final ctrl1 = GoogleDriveSyncController(
+        authService: authService,
+        remoteStore: remoteStore,
+        backupService: deps.backupService,
+        changeTracker: deps.changeTracker,
+        prefs: deps.prefs,
+        nowProvider: () => now,
+        onBeforeSync: vms1.flushAll,
+        onRemoteApplied: vms1.reloadAll,
+      );
+      expect(await ctrl1.connect(), isTrue);
+      ctrl1.dispose();
+      vms1.dispose();
+
+      // Simulate app quit (without syncing pause) and relaunch 30 seconds later.
+      now = now.add(const Duration(seconds: 30));
+      final vms2 = await deps.createHydratedViewModels(nowProvider: () => now);
+      addTearDown(vms2.dispose);
+      expect(vms2.pomodoro.state.isRunning, isFalse);
+      expect(vms2.pomodoro.state.targetEndTime, isNull);
+
+      final ctrl2 = GoogleDriveSyncController(
+        authService: authService,
+        remoteStore: remoteStore,
+        backupService: deps.backupService,
+        changeTracker: deps.changeTracker,
+        prefs: deps.prefs,
+        nowProvider: () => now,
+        onBeforeSync: vms2.flushAll,
+        onRemoteApplied: vms2.reloadAll,
+      );
+      addTearDown(ctrl2.dispose);
+      await ctrl2.init();
+      expect(await ctrl2.syncNow(userInitiated: true), isTrue);
+
+      // Relaunch sync must NOT resurrect the remote running state; remote is updated to paused.
+      expect(vms2.pomodoro.state.isRunning, isFalse);
+      expect(vms2.pomodoro.state.targetEndTime, isNull);
+      final uploaded = SyncPayload.fromJsonString(
+        remoteStore.currentFile!.content,
+      );
+      expect(uploaded.pomodoroTimerState['isRunning'], isFalse);
+      expect(uploaded.pomodoroTimerState['targetEndTimeMs'], isNull);
+    });
   });
 
   group('MacOsOAuthDriveAuthService', () {
@@ -742,4 +969,180 @@ void main() {
       expect(await service.attemptLightweightRestore(), isNull);
     });
   });
+
+  group('GoogleSignInDriveAuthService (Android persistent silent auth)', () {
+    test('restores saved account and obtains token silently without triggering attemptLightweightAuthentication', () async {
+      final previousPlatform = GoogleSignInPlatform.instance;
+      final fakePlatform = _FakeAndroidGoogleSignInPlatform();
+      GoogleSignInPlatform.instance = fakePlatform;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        GoogleSignInPlatform.instance = previousPlatform;
+      });
+
+      SharedPreferences.setMockInitialValues({
+        'hb.sync.accountEmail': 'android@example.com',
+        'hb.sync.accountName': 'Nahid Mobile',
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      final service = GoogleSignInDriveAuthService(
+        prefs: prefs,
+        serverClientId: 'web-client-id',
+      );
+
+      final restored = await service.attemptLightweightRestore();
+      expect(restored?.email, 'android@example.com');
+      expect(restored?.displayName, 'Nahid Mobile');
+      expect(fakePlatform.lightweightAuthCalls, 0);
+      expect(fakePlatform.clientAuthCalls.length, 1);
+      expect(fakePlatform.clientAuthCalls.first.email, 'android@example.com');
+      expect(fakePlatform.clientAuthCalls.first.promptIfUnauthorized, isFalse);
+
+      final token = await service.getAccessToken(interactive: false);
+      expect(token, 'silent-android-token');
+      expect(fakePlatform.lightweightAuthCalls, 0);
+      expect(fakePlatform.clientAuthCalls.length, 2);
+      expect(fakePlatform.clientAuthCalls.last.email, 'android@example.com');
+    });
+  });
+}
+
+class _FakeAndroidGoogleSignInPlatform extends GoogleSignInPlatform {
+  int lightweightAuthCalls = 0;
+  final List<AuthorizationRequestDetails> clientAuthCalls = [];
+
+  @override
+  Future<void> init(InitParameters params) async {}
+
+  @override
+  Future<AuthenticationResults?> attemptLightweightAuthentication(
+    AttemptLightweightAuthenticationParameters params,
+  ) async {
+    lightweightAuthCalls += 1;
+    return null;
+  }
+
+  @override
+  bool supportsAuthenticate() => true;
+
+  @override
+  Future<AuthenticationResults> authenticate(
+    AuthenticateParameters params,
+  ) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  bool authorizationRequiresUserInteraction() => false;
+
+  @override
+  Future<ClientAuthorizationTokenData?> clientAuthorizationTokensForScopes(
+    ClientAuthorizationTokensForScopesParameters params,
+  ) async {
+    clientAuthCalls.add(params.request);
+    if (params.request.email == 'android@example.com') {
+      return const ClientAuthorizationTokenData(
+        accessToken: 'silent-android-token',
+      );
+    }
+    return null;
+  }
+
+  @override
+  Future<ServerAuthorizationTokenData?> serverAuthorizationTokensForScopes(
+    ServerAuthorizationTokensForScopesParameters params,
+  ) async {
+    return null;
+  }
+
+  @override
+  Future<void> clearAuthorizationToken(
+    ClearAuthorizationTokenParams params,
+  ) async {}
+
+  @override
+  Future<void> signOut(SignOutParams params) async {}
+
+  @override
+  Future<void> disconnect(DisconnectParams params) async {}
+}
+
+class _MemorySharedPreferences implements SharedPreferences {
+  final Map<String, Object> _store = <String, Object>{};
+
+  @override
+  bool containsKey(String key) => _store.containsKey(key);
+
+  @override
+  Object? get(String key) => _store[key];
+
+  @override
+  bool? getBool(String key) => _store[key] as bool?;
+
+  @override
+  double? getDouble(String key) => _store[key] as double?;
+
+  @override
+  int? getInt(String key) => _store[key] as int?;
+
+  @override
+  Set<String> getKeys() => Set<String>.from(_store.keys);
+
+  @override
+  String? getString(String key) => _store[key] as String?;
+
+  @override
+  List<String>? getStringList(String key) =>
+      (_store[key] as List<dynamic>?)?.cast<String>().toList();
+
+  @override
+  Future<bool> setBool(String key, bool value) async {
+    _store[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setDouble(String key, double value) async {
+    _store[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setInt(String key, int value) async {
+    _store[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    _store[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> setStringList(String key, List<String> value) async {
+    _store[key] = List<String>.from(value);
+    return true;
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    _store.remove(key);
+    return true;
+  }
+
+  @override
+  Future<bool> clear() async {
+    _store.clear();
+    return true;
+  }
+
+  @override
+  @Deprecated('This method is now a no-op, and should no longer be called.')
+  Future<bool> commit() async => true;
+
+  @override
+  Future<void> reload() async {}
 }

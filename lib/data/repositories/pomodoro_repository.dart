@@ -38,6 +38,8 @@ class PomodoroRepository {
   static const String _kTargetEndTimeMs = 'hb.pomodoro.targetEndTimeMs';
   static const String _kPomodoroPrefsUpdatedAt =
       'hb.sync.pomodoroPrefsUpdatedAt';
+  static const String _kPomodoroTimerStateUpdatedAt =
+      'hb.sync.pomodoroTimerStateUpdatedAt';
 
   DateTime _nowUtc() => _nowProvider().toUtc();
 
@@ -50,6 +52,19 @@ class PomodoroRepository {
   Future<void> setPomodoroPrefsUpdatedAt(DateTime utc) async {
     await _prefs.setInt(
       _kPomodoroPrefsUpdatedAt,
+      utc.toUtc().millisecondsSinceEpoch,
+    );
+  }
+
+  DateTime getPomodoroTimerStateUpdatedAt() {
+    final ms = _prefs.getInt(_kPomodoroTimerStateUpdatedAt);
+    if (ms == null) return db.AppDatabase.epochZero;
+    return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  }
+
+  Future<void> setPomodoroTimerStateUpdatedAt(DateTime utc) async {
+    await _prefs.setInt(
+      _kPomodoroTimerStateUpdatedAt,
       utc.toUtc().millisecondsSinceEpoch,
     );
   }
@@ -110,15 +125,38 @@ class PomodoroRepository {
     );
   }
 
-  Future<void> saveState(PomodoroState state) async {
+  Future<void> saveState(PomodoroState state, {bool markSynced = true}) async {
     const defaults = PomodoroState();
+    final prevMode = _prefs.getString(_kMode) ?? defaults.mode.name;
     final prevFocus = _prefs.getInt(_kFocusMinutes) ?? defaults.focusMinutes;
     final prevShort =
         _prefs.getInt(_kShortBreakMinutes) ?? defaults.shortBreakMinutes;
     final prevLong =
         _prefs.getInt(_kLongBreakMinutes) ?? defaults.longBreakMinutes;
+    final prevRemaining =
+        _prefs.getInt(_kRemainingSeconds) ?? defaults.remainingSeconds;
+    final prevIsRunning = _prefs.getBool(_kIsRunning) ?? defaults.isRunning;
+    final prevHasCompleted =
+        _prefs.getBool(_kHasCompleted) ?? defaults.hasCompletedSession;
+    final prevSessionIndex =
+        _prefs.getInt(_kSessionIndex) ?? defaults.sessionIndex;
     final prevTotal = _prefs.getInt(_kTotalSessions) ?? defaults.totalSessions;
     final prevChime = _prefs.getBool(_kChimeEnabled) ?? defaults.chimeEnabled;
+    final prevLinkedTaskId = _prefs.getString(_kLinkedTaskId);
+    final prevLinkedTaskTitle =
+        _prefs.getString(_kLinkedTaskTitle) ?? defaults.linkedTaskTitle;
+    final prevLinkedTaskSubtitle =
+        _prefs.getString(_kLinkedTaskSubtitle) ?? defaults.linkedTaskSubtitle;
+    final prevLinkedTaskBadge =
+        _prefs.getString(_kLinkedTaskBadge) ?? defaults.linkedTaskBadge;
+    final prevLinkedTaskType =
+        _prefs.getString(_kLinkedTaskType) ?? defaults.linkedTaskType.name;
+    final prevTargetEndMs = _prefs.getInt(_kTargetEndTimeMs);
+    final nextTargetEndMs = state.targetEndTime?.millisecondsSinceEpoch;
+
+    final remainingChanged =
+        (!state.isRunning || prevIsRunning != state.isRunning) &&
+        prevRemaining != state.remainingSeconds;
 
     final syncedPrefsChanged =
         prevFocus != state.focusMinutes ||
@@ -126,6 +164,19 @@ class PomodoroRepository {
         prevLong != state.longBreakMinutes ||
         prevTotal != state.totalSessions ||
         prevChime != state.chimeEnabled;
+
+    final syncedTimerStateChanged =
+        prevMode != state.mode.name ||
+        remainingChanged ||
+        prevIsRunning != state.isRunning ||
+        prevHasCompleted != state.hasCompletedSession ||
+        prevSessionIndex != state.sessionIndex ||
+        prevLinkedTaskId != state.linkedTaskId ||
+        prevLinkedTaskTitle != state.linkedTaskTitle ||
+        prevLinkedTaskSubtitle != state.linkedTaskSubtitle ||
+        prevLinkedTaskBadge != state.linkedTaskBadge ||
+        prevLinkedTaskType != state.linkedTaskType.name ||
+        prevTargetEndMs != nextTargetEndMs;
 
     final nowUtc = _nowUtc();
     final futures = <Future<bool>>[
@@ -157,9 +208,16 @@ class PomodoroRepository {
         _prefs.remove(_kTargetEndTimeMs),
     ];
     await Future.wait(futures);
-    if (syncedPrefsChanged) {
-      await setPomodoroPrefsUpdatedAt(nowUtc);
-      _changeTracker?.markDirty(at: nowUtc);
+    if (markSynced) {
+      if (syncedPrefsChanged) {
+        await setPomodoroPrefsUpdatedAt(nowUtc);
+      }
+      if (syncedTimerStateChanged) {
+        await setPomodoroTimerStateUpdatedAt(nowUtc);
+      }
+      if (syncedPrefsChanged || syncedTimerStateChanged) {
+        _changeTracker?.markDirty(at: nowUtc);
+      }
     }
   }
 
@@ -240,6 +298,7 @@ class PomodoroRepository {
       _prefs.remove(_kLinkedTaskType),
       _prefs.remove(_kTargetEndTimeMs),
       _prefs.remove(_kPomodoroPrefsUpdatedAt),
+      _prefs.remove(_kPomodoroTimerStateUpdatedAt),
     ]);
   }
 }

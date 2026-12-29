@@ -82,6 +82,14 @@ final class MenuBarController: NSObject {
     isMenuBarEnabled && launchBehavior == "menuBarOnly"
   }
 
+  static func shouldLaunchInMenuBarOnlyFromDefaults() -> Bool {
+    let defaults = UserDefaults.standard
+    let enabledObj = defaults.object(forKey: "flutter.hb.settings.menuBarIconEnabled")
+    let enabled = (enabledObj as? Bool) ?? true
+    let behavior = defaults.string(forKey: "flutter.hb.settings.launchBehavior") ?? "fullApp"
+    return enabled && behavior == "menuBarOnly"
+  }
+
   private var localMouseMonitor: Any?
   private var globalMouseMonitor: Any?
   var isModalPanelOpen = false
@@ -193,6 +201,13 @@ final class MenuBarController: NSObject {
           result(nil)
         }
 
+      case "quitApp":
+        DispatchQueue.main.async {
+          result(nil)
+          self.closePopover()
+          NSApp.terminate(nil)
+        }
+
       case "updateMenuBarTimer":
         let args = call.arguments as? [String: Any]
         let text = args?["text"] as? String
@@ -282,7 +297,7 @@ final class MenuBarController: NSObject {
       window.makeKeyAndOrderFront(nil)
     }
     closePopover()
-    DispatchQueue.main.async { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
       guard let self = self else { return }
       if NSApp.activationPolicy() != .regular {
         NSApp.setActivationPolicy(.regular)
@@ -329,12 +344,10 @@ final class MenuBarController: NSObject {
   }
 
   private func activateApp() {
-    if #available(macOS 14.0, *) {
-      NSApp.activate()
-    } else {
-      NSApp.activate(ignoringOtherApps: true)
-    }
-    NSRunningApplication.current.activate()
+    NSApp.activate(ignoringOtherApps: true)
+    NSRunningApplication.current.activate(
+      options: [.activateAllWindows, .activateIgnoringOtherApps]
+    )
   }
 
   private func resolveMainWindow() -> NSWindow? {
@@ -356,6 +369,7 @@ final class MenuBarController: NSObject {
 
   func setMenuBarEnabled(_ enabled: Bool) {
     isMenuBarEnabled = enabled
+    UserDefaults.standard.set(enabled, forKey: "flutter.hb.settings.menuBarIconEnabled")
     if enabled {
       if statusItem == nil {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -369,6 +383,7 @@ final class MenuBarController: NSObject {
         statusItem = nil
       }
       launchBehavior = "fullApp"
+      UserDefaults.standard.set("fullApp", forKey: "flutter.hb.settings.launchBehavior")
       if NSApp.activationPolicy() != .regular {
         NSApp.setActivationPolicy(.regular)
       }
@@ -379,7 +394,9 @@ final class MenuBarController: NSObject {
   }
 
   func setLaunchBehavior(_ mode: String) {
-    launchBehavior = (isMenuBarEnabled && mode == "menuBarOnly") ? "menuBarOnly" : "fullApp"
+    let normalized = (isMenuBarEnabled && mode == "menuBarOnly") ? "menuBarOnly" : "fullApp"
+    launchBehavior = normalized
+    UserDefaults.standard.set(normalized, forKey: "flutter.hb.settings.launchBehavior")
   }
 
   func updateMenuBarTimer(_ timerText: String?) {

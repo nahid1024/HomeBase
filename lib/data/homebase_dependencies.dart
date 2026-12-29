@@ -29,6 +29,7 @@ class HomeBaseViewModels {
     required this.expense,
     required this.workout,
     this.syncController,
+    this.onDispose,
   });
 
   final SettingsViewModel settings;
@@ -37,6 +38,7 @@ class HomeBaseViewModels {
   final ExpenseViewModel expense;
   final WorkoutViewModel workout;
   final GoogleDriveSyncController? syncController;
+  final VoidCallback? onDispose;
 
   Future<void> reloadAll() async {
     await settings.reload();
@@ -61,6 +63,7 @@ class HomeBaseViewModels {
   }
 
   void dispose() {
+    onDispose?.call();
     syncController?.dispose();
     settings.dispose();
     myDay.dispose();
@@ -114,6 +117,7 @@ class HomeBaseDependencies {
     DndService? dndService,
     ChimeService? chimeService,
     CalendarService? calendarService,
+    DateTime Function()? nowProvider,
   }) async {
     final prefs = prefsOverride ?? await SharedPreferences.getInstance();
     final db = AppDatabase(executor);
@@ -125,19 +129,23 @@ class HomeBaseDependencies {
       db,
       prefs,
       changeTracker: changeTracker,
+      nowProvider: nowProvider,
     );
     final pomodoroRepo = PomodoroRepository(
       db,
       prefs,
       changeTracker: changeTracker,
+      nowProvider: nowProvider,
     );
     final expenseRepo = ExpenseRepository(
       db,
       changeTracker: changeTracker,
+      nowProvider: nowProvider,
     );
     final workoutRepo = WorkoutRepository(
       db,
       changeTracker: changeTracker,
+      nowProvider: nowProvider,
     );
     final backupService = BackupService(
       database: db,
@@ -146,6 +154,7 @@ class HomeBaseDependencies {
       pomodoroRepository: pomodoroRepo,
       myDayRepository: myDayRepo,
       changeTracker: changeTracker,
+      nowProvider: nowProvider,
     );
 
     return HomeBaseDependencies._(
@@ -162,7 +171,7 @@ class HomeBaseDependencies {
           googleDriveAuthService ??
           (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS
               ? MacOsOAuthDriveAuthService(prefs: prefs)
-              : GoogleSignInDriveAuthService()),
+              : GoogleSignInDriveAuthService(prefs: prefs)),
       googleDriveRemoteStore:
           googleDriveRemoteStore ?? HttpGoogleDriveRemoteStore(),
       notificationService: notificationService ?? PlatformNotificationService(),
@@ -180,6 +189,7 @@ class HomeBaseDependencies {
     DndService? dndService,
     ChimeService? chimeService,
     CalendarService? calendarService,
+    DateTime Function()? nowProvider,
   }) {
     return initialize(
       executor: NativeDatabase.memory(),
@@ -192,6 +202,7 @@ class HomeBaseDependencies {
       dndService: dndService ?? const NoopDndService(),
       chimeService: chimeService ?? const NoopChimeService(),
       calendarService: calendarService ?? const NoopCalendarService(),
+      nowProvider: nowProvider,
     );
   }
 
@@ -246,6 +257,7 @@ class HomeBaseDependencies {
       changeTracker: changeTracker,
       prefs: prefs,
       nowProvider: nowProvider,
+      periodicInterval: settingsVm.settings.syncIntervalDuration,
       onBeforeSync: () => Future.wait([
         settingsVm.flush(),
         myDayVm.flush(),
@@ -266,6 +278,12 @@ class HomeBaseDependencies {
       },
     );
 
+    void syncIntervalListener() {
+      syncController.setPeriodicInterval(settingsVm.settings.syncIntervalDuration);
+    }
+
+    settingsVm.addListener(syncIntervalListener);
+
     return HomeBaseViewModels(
       settings: settingsVm,
       myDay: myDayVm,
@@ -273,6 +291,7 @@ class HomeBaseDependencies {
       expense: expenseVm,
       workout: workoutVm,
       syncController: syncController,
+      onDispose: () => settingsVm.removeListener(syncIntervalListener),
     );
   }
 

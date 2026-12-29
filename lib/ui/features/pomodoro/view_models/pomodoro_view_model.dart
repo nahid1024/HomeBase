@@ -31,51 +31,90 @@ class PomodoroViewModel extends ChangeNotifier {
   PomodoroState _state = const PomodoroState();
   int _sessionsCompletedToday = 0;
   Timer? _timer;
+  bool _focusDndApplied = false;
 
   PomodoroState get state => _state;
   int get sessionsCompletedToday => _sessionsCompletedToday;
 
   Future<void> init({bool? initialAutoDnd}) async {
-    await reload(initialAutoDnd: initialAutoDnd);
+    final repo = _repository;
+    if (repo == null) return;
+
+    final loaded = repo.loadState(fallbackDnd: initialAutoDnd);
+    _sessionsCompletedToday = await repo.countFocusSessionsToday(_now());
+    _stopTicker();
+
+    if (loaded.isRunning) {
+      final rawRemaining = loaded.targetEndTime != null
+          ? loaded.targetEndTime!.difference(_now()).inSeconds
+          : loaded.remainingSeconds;
+      final fallbackRemaining = loaded.remainingSeconds > 0
+          ? loaded.remainingSeconds
+          : loaded.totalSeconds;
+      final pausedRemaining = rawRemaining > 0
+          ? rawRemaining.clamp(1, loaded.totalSeconds)
+          : fallbackRemaining.clamp(1, loaded.totalSeconds);
+      _state = loaded.copyWith(
+        remainingSeconds: pausedRemaining,
+        isRunning: false,
+        clearTargetEndTime: true,
+      );
+      _focusDndApplied = false;
+      await repo.saveState(_state, markSynced: true);
+      await _notifications.cancelPomodoroNotifications();
+      await _dnd.restorePreviousDnd();
+      notifyListeners();
+      return;
+    }
+
+    _state = loaded;
+    notifyListeners();
   }
 
   Future<void> reload({bool? initialAutoDnd}) async {
     final repo = _repository;
     if (repo == null) return;
 
-    final wasRunning = _state.isRunning;
+    final prev = _state;
+    final wasRunning = prev.isRunning;
     final loaded = repo.loadState(fallbackDnd: initialAutoDnd);
     _sessionsCompletedToday = await repo.countFocusSessionsToday(_now());
 
-    // Never disrupt an actively ticking timer during background sync reloads.
-    if (wasRunning) {
-      _state = _state.copyWith(
-        focusMinutes: loaded.focusMinutes,
-        shortBreakMinutes: loaded.shortBreakMinutes,
-        longBreakMinutes: loaded.longBreakMinutes,
-        totalSessions: loaded.totalSessions,
-        chimeEnabled: loaded.chimeEnabled,
-      );
+    if (loaded.isRunning && loaded.targetEndTime != null) {
+      final remaining = loaded.targetEndTime!.difference(_now()).inSeconds;
+      if (remaining <= 0) {
+        _stopTicker();
+        _state = loaded;
+        await _completeActiveSession(persistImmediately: true);
+        return;
+      }
+
+      final runningSessionChanged =
+          !wasRunning ||
+          prev.targetEndTime?.millisecondsSinceEpoch !=
+              loaded.targetEndTime?.millisecondsSinceEpoch ||
+          prev.mode != loaded.mode ||
+          prev.linkedTaskTitle != loaded.linkedTaskTitle ||
+          prev.sessionIndex != loaded.sessionIndex ||
+          prev.chimeEnabled != loaded.chimeEnabled;
+
+      _state = loaded.copyWith(remainingSeconds: remaining);
+      _persistState(markSynced: false);
+      if (_timer == null || runningSessionChanged) {
+        _startTicker();
+      }
+      if (runningSessionChanged) {
+        _syncRunningNotificationsAndDnd();
+      }
       notifyListeners();
       return;
     }
 
     _stopTicker();
-    if (loaded.isRunning && loaded.targetEndTime != null) {
-      final remaining = loaded.targetEndTime!.difference(_now()).inSeconds;
-      if (remaining <= 0) {
-        _state = loaded;
-        await _completeActiveSession(persistImmediately: true);
-        return;
-      }
-      _state = loaded.copyWith(remainingSeconds: remaining);
-      _persistState();
-      notifyListeners();
-      _startTicker();
-      return;
-    }
-
     _state = loaded;
+    if (wasRunning) {
+      _stopNotificationsAndDnd();
+    }
     notifyListeners();
   }
 
@@ -90,6 +129,22 @@ class PomodoroViewModel extends ChangeNotifier {
       _state = _state.copyWith(remainingSeconds: remaining);
       notifyListeners();
     }
+    if (_state.mode == PomodoroMode.focus &&
+        _state.dndEnabled &&
+        !_focusDndApplied) {
+      _enqueue(() async {
+        if (!_state.isRunning ||
+            _state.mode != PomodoroMode.focus ||
+            !_state.dndEnabled ||
+            _focusDndApplied) {
+          return;
+        }
+        final enabled = await _dnd.enableFocusDnd();
+        if (enabled) {
+          _focusDndApplied = true;
+        }
+      });
+    }
   }
 
   Future<void> flush() => _pendingWrite;
@@ -98,11 +153,11 @@ class PomodoroViewModel extends ChangeNotifier {
     _pendingWrite = _pendingWrite.then((_) => task()).catchError((_) {});
   }
 
-  void _persistState() {
+  void _persistState({bool markSynced = true}) {
     final repo = _repository;
     if (repo == null) return;
     final snapshot = _state;
-    _enqueue(() => repo.saveState(snapshot));
+    _enqueue(() => repo.saveState(snapshot, markSynced: markSynced));
   }
 
   void _syncRunningNotificationsAndDnd() {
@@ -136,8 +191,12 @@ class PomodoroViewModel extends ChangeNotifier {
         restoreDnd: shouldDnd,
       );
       if (shouldDnd) {
-        await _dnd.enableFocusDnd();
+        final enabled = await _dnd.enableFocusDnd();
+        if (enabled) {
+          _focusDndApplied = true;
+        }
       } else {
+        _focusDndApplied = false;
         await _dnd.restorePreviousDnd();
       }
     });
@@ -145,6 +204,7 @@ class PomodoroViewModel extends ChangeNotifier {
 
   void _stopNotificationsAndDnd() {
     _enqueue(() async {
+      _focusDndApplied = false;
       await _notifications.cancelPomodoroNotifications();
       await _dnd.restorePreviousDnd();
     });
@@ -465,6 +525,7 @@ class PomodoroViewModel extends ChangeNotifier {
     _stopTicker();
     _state = const PomodoroState();
     _sessionsCompletedToday = 0;
+    _focusDndApplied = false;
     await _notifications.cancelPomodoroNotifications();
     await _dnd.restorePreviousDnd();
     if (_repository != null) {
@@ -481,8 +542,11 @@ class PomodoroViewModel extends ChangeNotifier {
     final completedMode = _state.mode;
     final duration = _state.totalSeconds;
     final now = _now();
+    final logId = _state.targetEndTime != null
+        ? 'pomo-end-${_state.targetEndTime!.toUtc().millisecondsSinceEpoch}-${completedMode.name}'
+        : 'pomo-${now.microsecondsSinceEpoch}';
     final log = PomodoroSessionLog(
-      id: 'pomo-${now.microsecondsSinceEpoch}',
+      id: logId,
       mode: completedMode,
       durationSeconds: duration,
       completedAt: now,
@@ -504,6 +568,7 @@ class PomodoroViewModel extends ChangeNotifier {
     );
 
     if (persistImmediately) {
+      _focusDndApplied = false;
       await _notifications.cancelPomodoroNotifications();
       await _dnd.restorePreviousDnd();
       if (_repository != null) {
@@ -513,6 +578,7 @@ class PomodoroViewModel extends ChangeNotifier {
     } else {
       final stateSnapshot = _state;
       _enqueue(() async {
+        _focusDndApplied = false;
         await _notifications.cancelPomodoroNotifications();
         await _dnd.restorePreviousDnd();
         if (shouldPlayChime) {

@@ -30,6 +30,10 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>HomeBase uses Shortcuts Events to turn Do Not Disturb on and off automatically during Pomodoro focus sessions.</string>
+	<key>LSUIElement</key>
+	<true/>
 	<key>GIDClientID</key>
 	<string>$(GOOGLE_MACOS_CLIENT_ID)</string>
 	<key>CFBundleURLTypes</key>

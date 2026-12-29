@@ -6,6 +6,22 @@ enum MacOsLaunchBehavior { fullApp, menuBarOnly }
 
 @immutable
 class AppSettings {
+  static const List<int> syncIntervalOptions = <int>[1, 5, 15, 30, 60, 0];
+
+  static int normalizeSyncIntervalMinutes(int? minutes) {
+    if (minutes != null && syncIntervalOptions.contains(minutes)) {
+      return minutes;
+    }
+    return 15;
+  }
+
+  static String formatSyncInterval(int minutes) => switch (minutes) {
+    <= 0 => 'Manual only',
+    1 => 'Every 1 min',
+    60 => 'Every 1 hour',
+    _ => 'Every $minutes min',
+  };
+
   const AppSettings({
     this.themeId = HomeBaseThemeId.forestSage,
     this.themeMode = ThemeMode.system,
@@ -20,6 +36,7 @@ class AppSettings {
     this.currencySymbol = '৳',
     this.menuBarIconEnabled = true,
     this.launchBehavior = MacOsLaunchBehavior.fullApp,
+    this.syncIntervalMinutes = 15,
   });
 
   final HomeBaseThemeId themeId;
@@ -35,9 +52,14 @@ class AppSettings {
   final String currencySymbol;
   final bool menuBarIconEnabled;
   final MacOsLaunchBehavior launchBehavior;
+  final int syncIntervalMinutes;
 
   MacOsLaunchBehavior get effectiveLaunchBehavior =>
       menuBarIconEnabled ? launchBehavior : MacOsLaunchBehavior.fullApp;
+
+  Duration? get syncIntervalDuration => syncIntervalMinutes > 0
+      ? Duration(minutes: syncIntervalMinutes)
+      : null;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'themeId': themeId.name,
@@ -53,6 +75,7 @@ class AppSettings {
     'currencySymbol': currencySymbol,
     'menuBarIconEnabled': menuBarIconEnabled,
     'launchBehavior': launchBehavior.name,
+    'syncIntervalMinutes': syncIntervalMinutes,
   };
 
   /// Serializes only cross-device preferences (excludes device-local macOS,
@@ -108,6 +131,9 @@ class AppSettings {
       launchBehavior: menuBarEnabled
           ? parsedLaunchBehavior
           : MacOsLaunchBehavior.fullApp,
+      syncIntervalMinutes: normalizeSyncIntervalMinutes(
+        (json['syncIntervalMinutes'] as num?)?.toInt(),
+      ),
     );
   }
 
@@ -127,6 +153,7 @@ class AppSettings {
     String? currencySymbol,
     bool? menuBarIconEnabled,
     MacOsLaunchBehavior? launchBehavior,
+    int? syncIntervalMinutes,
   }) {
     final nextMenuBarEnabled = menuBarIconEnabled ?? this.menuBarIconEnabled;
     final nextLaunchBehavior = launchBehavior ?? this.launchBehavior;
@@ -152,6 +179,9 @@ class AppSettings {
       launchBehavior: nextMenuBarEnabled
           ? nextLaunchBehavior
           : MacOsLaunchBehavior.fullApp,
+      syncIntervalMinutes: syncIntervalMinutes != null
+          ? normalizeSyncIntervalMinutes(syncIntervalMinutes)
+          : this.syncIntervalMinutes,
     );
   }
 }

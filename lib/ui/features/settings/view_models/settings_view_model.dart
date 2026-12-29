@@ -163,6 +163,14 @@ class SettingsViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setSyncIntervalMinutes(int minutes) {
+    final normalized = AppSettings.normalizeSyncIntervalMinutes(minutes);
+    if (_settings.syncIntervalMinutes == normalized) return;
+    _settings = _settings.copyWith(syncIntervalMinutes: normalized);
+    _persist(markSynced: false);
+    notifyListeners();
+  }
+
   String exportBackupJson({
     required int routineCount,
     required int todoCount,

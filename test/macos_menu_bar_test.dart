@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -49,6 +50,31 @@ class _TestDriveAuthService implements GoogleDriveAuthService {
 
   @override
   Future<void> clearAccessToken(String accessToken) async {}
+}
+
+class _CountingRemoteStore extends InMemoryGoogleDriveRemoteStore {
+  int fetchCount = 0;
+  int uploadCount = 0;
+
+  @override
+  Future<RemoteSyncFile?> fetchSyncFile(String accessToken) {
+    fetchCount += 1;
+    return super.fetchSyncFile(accessToken);
+  }
+
+  @override
+  Future<RemoteSyncFile> uploadSyncFile(
+    String accessToken,
+    String content, {
+    String? existingFileId,
+  }) {
+    uploadCount += 1;
+    return super.uploadSyncFile(
+      accessToken,
+      content,
+      existingFileId: existingFileId,
+    );
+  }
 }
 
 class _SpyNotificationService extends NoopNotificationService {
@@ -151,14 +177,14 @@ void main() {
       expect(calls[4].arguments, {'text': null});
     });
 
-    test('performs immediate initial sync when hydrated Pomodoro is already running', () async {
+    test('pauses persisted running Pomodoro on cold hydration and syncs immediately when running via reload', () async {
       final calls = installMockShellChannel();
       final now = DateTime(2026, 12, 29, 10, 0, 0);
 
       final deps = await HomeBaseDependencies.inMemory();
       addTearDown(deps.dispose);
 
-      // Persist an active running Pomodoro prior to hydration.
+      // Persist an active running Pomodoro prior to cold hydration (simulating app quit while running).
       await deps.pomodoroRepository.saveState(
         PomodoroState(
           mode: PomodoroMode.focus,
@@ -170,6 +196,22 @@ void main() {
 
       final vms = await deps.createHydratedViewModels(nowProvider: () => now);
       addTearDown(vms.dispose);
+      // Cold launch pauses any previously-running timer instead of continuing to run.
+      expect(vms.pomodoro.state.isRunning, isFalse);
+      expect(vms.pomodoro.state.targetEndTime, isNull);
+      expect(vms.pomodoro.state.remainingSeconds, 605);
+
+      // When a Pomodoro is already running (e.g., adopted via live sync reload),
+      // MenuBarTimerCoordinator immediately pushes the active countdown text.
+      await deps.pomodoroRepository.saveState(
+        PomodoroState(
+          mode: PomodoroMode.focus,
+          remainingSeconds: 600,
+          isRunning: true,
+          targetEndTime: now.add(const Duration(minutes: 10, seconds: 5)),
+        ),
+      );
+      await vms.pomodoro.reload();
       expect(vms.pomodoro.state.isRunning, isTrue);
 
       final coordinator = MenuBarTimerCoordinator(
@@ -414,6 +456,14 @@ void main() {
       workoutVm.dismissWorkout();
       expect(timerUpdatesFrom(calls).last, isNull);
     });
+
+    testWidgets('MacOsShellBridge.quitApp invokes quitApp on native channel', (
+      tester,
+    ) async {
+      final calls = installMockShellChannel();
+      await MacOsShellBridge.quitApp();
+      expect(calls.where((c) => c.method == 'quitApp').length, 1);
+    });
   });
 
   group('Compact Menu Bar View (390 x 680)', () {
@@ -452,13 +502,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('traverses all 6 screens at 390x680 with zero overflows and working Open Full App buttons', (
+    testWidgets('traverses all 6 screens at 390x680 with zero overflows and working Open Full App and Quit buttons', (
       tester,
     ) async {
       configureCompactSurface(tester);
       final flutterErrors = captureFlutterErrors();
       final models = await createTestAppModels();
       var openFullAppCount = 0;
+      var quitAppCount = 0;
 
       await tester.pumpWidget(
         HomeBaseApp(
@@ -466,25 +517,39 @@ void main() {
           viewModels: models.vms,
           isCompactMenuBarView: true,
           onOpenFullApp: () => openFullAppCount += 1,
+          onQuitApp: () => quitAppCount += 1,
         ),
       );
       await tester.pumpAndSettle();
 
-      // Homepage renders compact Open Full App button in AppBar and opens full app on tap.
+      // Homepage renders compact Open Full App & Quit buttons in AppBar.
       expect(find.text('HomeBase'), findsOneWidget);
       final appBarOpenBtn = find.byKey(const Key('open-full-app-button'));
+      final appBarQuitBtn = find.byKey(const Key('quit-app-button'));
       expect(appBarOpenBtn, findsOneWidget);
+      expect(appBarQuitBtn, findsOneWidget);
       await tester.tap(appBarOpenBtn);
       await tester.pumpAndSettle();
       expect(openFullAppCount, 1);
+      await tester.tap(appBarQuitBtn);
+      await tester.pumpAndSettle();
+      expect(quitAppCount, 1);
 
-      // Drawer shows Open Full App tile and invokes callback when tapped.
+      // Drawer shows Open Full App & Quit HomeBase tiles and invokes callbacks when tapped.
       await openDrawer(tester);
       final drawerOpenBtn = find.byKey(const Key('drawer-open-full-app-button'));
+      final drawerQuitBtn = find.byKey(const Key('drawer-quit-app-button'));
       expect(drawerOpenBtn, findsOneWidget);
+      expect(drawerQuitBtn, findsOneWidget);
       await tester.tap(drawerOpenBtn);
       await tester.pumpAndSettle();
       expect(openFullAppCount, 2);
+      expect(find.byType(Drawer), findsNothing);
+
+      await openDrawer(tester);
+      await tester.tap(find.byKey(const Key('drawer-quit-app-button')));
+      await tester.pumpAndSettle();
+      expect(quitAppCount, 2);
       expect(find.byType(Drawer), findsNothing);
 
       // Traverse all remaining destinations via the drawer.
@@ -508,6 +573,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(expectedTitle), findsWidgets);
         expect(find.byKey(const Key('open-full-app-button')), findsOneWidget);
+        expect(find.byKey(const Key('quit-app-button')), findsOneWidget);
       }
 
       expect(
@@ -610,11 +676,13 @@ void main() {
         1,
       );
 
-      // Verify default constructor compatibility.
+      // Verify default constructor compatibility and non-compact omission.
       await tester.pumpWidget(const HomeBaseApp());
       await tester.pumpAndSettle();
       expect(find.text('HomeBase'), findsOneWidget);
       expect(find.byKey(const Key('open-full-app-button')), findsNothing);
+      expect(find.byKey(const Key('quit-app-button')), findsNothing);
+      expect(find.byKey(const Key('drawer-quit-app-button')), findsNothing);
     });
 
     testWidgets('HomeBaseMultiViewRoot skips zero-sized views and mounts non-empty views', (
@@ -921,6 +989,72 @@ void main() {
     );
 
     testWidgets(
+      'SettingsView Auto-Sync Interval picker updates local cadence at 390x680 without overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 680);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final flutterErrors = <FlutterErrorDetails>[];
+        final prevOnError = FlutterError.onError;
+        FlutterError.onError = (details) => flutterErrors.add(details);
+        addTearDown(() => FlutterError.onError = prevOnError);
+
+        final deps = await HomeBaseDependencies.inMemory(
+          googleDriveAuthService: _TestDriveAuthService(),
+          googleDriveRemoteStore: InMemoryGoogleDriveRemoteStore(),
+        );
+        addTearDown(deps.dispose);
+        final vms = await deps.createHydratedViewModels();
+        addTearDown(vms.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SettingsView(
+                viewModel: vms.settings,
+                myDayViewModel: vms.myDay,
+                pomodoroViewModel: vms.pomodoro,
+                syncController: vms.syncController,
+                onExportBackup: () async => '{}',
+                onImportBackup: (_) async {},
+                onResetAll: () async {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final intervalRow = find.byKey(const Key('sync-interval-row'));
+        await tester.ensureVisible(intervalRow);
+        await tester.pumpAndSettle();
+        expect(intervalRow, findsOneWidget);
+        expect(find.text('Every 15 min'), findsOneWidget);
+
+        await tester.tap(intervalRow);
+        await tester.pumpAndSettle();
+
+        final oneMinOption = find.byKey(const Key('sync-interval-option-1'));
+        expect(oneMinOption, findsOneWidget);
+        await tester.tap(oneMinOption);
+        await tester.pumpAndSettle();
+
+        expect(vms.settings.settings.syncIntervalMinutes, 1);
+        expect(
+          vms.syncController!.periodicInterval,
+          const Duration(minutes: 1),
+        );
+        expect(find.text('Every 1 min'), findsOneWidget);
+        expect(
+          flutterErrors,
+          isEmpty,
+          reason: flutterErrors.map((e) => e.exceptionAsString()).join('\n'),
+        );
+      },
+    );
+
+    testWidgets(
       'HomepageView pull-to-refresh triggers Google Drive sync',
       (tester) async {
         tester.view.physicalSize = const Size(420, 800);
@@ -968,5 +1102,372 @@ void main() {
         expect(remoteStore.currentFile, isNotNull);
       },
     );
+
+    testWidgets(
+      'HomeBaseApp syncs on launch but does not re-sync on window focus resume',
+      (tester) async {
+        tester.view.physicalSize = const Size(980, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        SharedPreferences.setMockInitialValues({
+          'hb.sync.enabled': true,
+          'hb.sync.accountEmail': 'mac@example.com',
+        });
+
+        final authService = _TestDriveAuthService()..signedIn = true;
+        final remoteStore = _CountingRemoteStore();
+        final deps = await HomeBaseDependencies.inMemory(
+          googleDriveAuthService: authService,
+          googleDriveRemoteStore: remoteStore,
+        );
+        addTearDown(deps.dispose);
+        final vms = await deps.createHydratedViewModels();
+        addTearDown(vms.dispose);
+
+        await tester.pumpWidget(
+          HomeBaseApp(dependencies: deps, viewModels: vms),
+        );
+        await tester.pumpAndSettle();
+
+        // Launch initialization performed the initial Drive sync.
+        expect(remoteStore.fetchCount, 1);
+        expect(remoteStore.uploadCount, 1);
+
+        // Defocusing and re-focusing the already-launched window must not
+        // trigger additional Google Drive requests.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+
+        expect(remoteStore.fetchCount, 1);
+        expect(remoteStore.uploadCount, 1);
+      },
+    );
+
+    testWidgets(
+      'PlatformDndService is supported on macOS and forwards DND channel methods',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        final dndCalls = <String>[];
+        const dndChannel = MethodChannel('com.homebase.homebase/dnd');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          dndChannel,
+          (call) async {
+            dndCalls.add(call.method);
+            return switch (call.method) {
+              'hasPolicyAccess' => true,
+              'enableFocusDnd' => true,
+              _ => null,
+            };
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            dndChannel,
+            null,
+          );
+        });
+
+        const service = PlatformDndService();
+        expect(service.isSupported, isTrue);
+        expect(await service.hasPolicyAccess(), isTrue);
+        await service.openPolicyAccessSettings();
+        expect(await service.enableFocusDnd(), isTrue);
+        await service.restorePreviousDnd();
+
+        expect(dndCalls, [
+          'hasPolicyAccess',
+          'openPolicyAccessSettings',
+          'enableFocusDnd',
+          'restorePreviousDnd',
+        ]);
+      },
+    );
+
+    testWidgets(
+      'macOS Pomodoro hides Keep Screen On option while keeping DND toggle and prompting when DND shortcut is missing',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        final dndCalls = <String>[];
+        const dndChannel = MethodChannel('com.homebase.homebase/dnd');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          dndChannel,
+          (call) async {
+            dndCalls.add(call.method);
+            return switch (call.method) {
+              'hasPolicyAccess' => false,
+              'enableFocusDnd' => false,
+              _ => null,
+            };
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            dndChannel,
+            null,
+          );
+        });
+
+        final deps = await HomeBaseDependencies.inMemory(
+          dndService: const PlatformDndService(),
+        );
+        addTearDown(deps.dispose);
+        final vms = await deps.createHydratedViewModels();
+        addTearDown(vms.dispose);
+
+        await tester.binding.setSurfaceSize(const Size(1100, 820));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          HomeBaseApp(dependencies: deps, viewModels: vms),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Pomodoro Timer').first);
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('Start Focus'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Start Focus'));
+        await tester.pumpAndSettle();
+
+        // Keep Screen On must not appear on macOS, while DND pill remains visible.
+        expect(find.byKey(const Key('pomodoro-wakelock-button')), findsNothing);
+        expect(find.text('Keep Screen On'), findsNothing);
+        expect(find.byKey(const Key('pomodoro-dnd-button')), findsOneWidget);
+
+        // Tapping DND Off on macOS without shortcut prompts to install shortcut.
+        await tester.tap(find.byKey(const Key('pomodoro-dnd-button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Set Up macOS Do Not Disturb?'), findsOneWidget);
+        await tester.tap(find.text('Install Shortcut'));
+        await tester.pumpAndSettle();
+        expect(dndCalls, contains('openPolicyAccessSettings'));
+
+        // Pause and close active overlay cleanly.
+        await tester.tap(find.byTooltip('Minimize focus timer'));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    test(
+      'Pomodoro retries Focus DND on syncFromClock after shortcut setup succeeds, without re-triggering once applied',
+      () async {
+        var now = DateTime(2026, 12, 29, 12, 0, 0);
+        var shortcutInstalled = false;
+        var enableAttempts = 0;
+        var restoreCalls = 0;
+
+        final dnd = _CallbackDndService(
+          onEnable: () async {
+            enableAttempts += 1;
+            return shortcutInstalled;
+          },
+          onRestore: () async {
+            restoreCalls += 1;
+          },
+        );
+
+        final deps = await HomeBaseDependencies.inMemory(
+          dndService: dnd,
+          nowProvider: () => now,
+        );
+        addTearDown(deps.dispose);
+
+        final vm = PomodoroViewModel(
+          repository: deps.pomodoroRepository,
+          dndService: dnd,
+          nowProvider: () => now,
+        );
+        addTearDown(vm.dispose);
+        await vm.init();
+
+        vm.setDnd(true);
+        vm.startTimer();
+        await vm.flush();
+        expect(enableAttempts, 1);
+
+        // User installs shortcut and switches back to HomeBase -> syncFromClock retries DND.
+        shortcutInstalled = true;
+        now = now.add(const Duration(seconds: 10));
+        vm.syncFromClock();
+        await vm.flush();
+        expect(enableAttempts, 2);
+
+        // Subsequent resumes must not spam enableFocusDnd once already applied.
+        now = now.add(const Duration(seconds: 10));
+        vm.syncFromClock();
+        await vm.flush();
+        expect(enableAttempts, 2);
+
+        // Pausing restores DND.
+        vm.pauseTimer();
+        await vm.flush();
+        expect(restoreCalls, greaterThanOrEqualTo(1));
+      },
+    );
+
+    test(
+      'Cold launch with persisted running state and 0 remaining past targetEndTime resets paused remaining to totalSeconds',
+      () async {
+        var now = DateTime(2026, 12, 29, 12, 0, 0);
+        final deps = await HomeBaseDependencies.inMemory(
+          nowProvider: () => now,
+        );
+        addTearDown(deps.dispose);
+
+        await deps.pomodoroRepository.saveState(
+          PomodoroState(
+            focusMinutes: 25,
+            remainingSeconds: 0,
+            isRunning: true,
+            targetEndTime: now.subtract(const Duration(minutes: 5)),
+          ),
+        );
+
+        final vm = PomodoroViewModel(
+          repository: deps.pomodoroRepository,
+          nowProvider: () => now,
+        );
+        addTearDown(vm.dispose);
+        await vm.init();
+
+        expect(vm.state.isRunning, isFalse);
+        expect(vm.state.targetEndTime, isNull);
+        expect(vm.state.remainingSeconds, 25 * 60);
+      },
+    );
+
+    testWidgets(
+      'Dual-view macOS app (main + compact popover) handles AppLifecycleState.resumed only once without duplicate DND calls',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        var enableCalls = 0;
+        final dnd = _CallbackDndService(
+          onEnable: () async {
+            enableCalls += 1;
+            return false;
+          },
+          onRestore: () async {},
+        );
+
+        final deps = await HomeBaseDependencies.inMemory(dndService: dnd);
+        addTearDown(deps.dispose);
+        final vms = await deps.createHydratedViewModels();
+        addTearDown(vms.dispose);
+
+        vms.pomodoro.setDnd(true);
+        vms.pomodoro.startTimer();
+        await vms.pomodoro.flush();
+        expect(enableCalls, 1);
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Stack(
+              children: [
+                HomeBaseApp(
+                  dependencies: deps,
+                  viewModels: vms,
+                  isCompactMenuBarView: false,
+                ),
+                HomeBaseApp(
+                  dependencies: deps,
+                  viewModels: vms,
+                  isCompactMenuBarView: true,
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Simulate macOS app becoming active again.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pump();
+        await vms.pomodoro.flush();
+
+        // Only the main HomeBaseApp should retry enableFocusDnd (once, not twice).
+        expect(enableCalls, 2);
+      },
+    );
+
+    testWidgets(
+      'macOS Workout active overlay hides Keep Display On while keeping Chime toggle',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        final deps = await HomeBaseDependencies.inMemory();
+        addTearDown(deps.dispose);
+        final vms = await deps.createHydratedViewModels();
+        addTearDown(vms.dispose);
+
+        vms.workout.addExerciseToSplit(
+          splitId: null,
+          newSplitName: 'Core',
+          exerciseName: 'Plank',
+          targetType: WorkoutTargetType.duration,
+          targetLabel: '45s',
+        );
+
+        await tester.binding.setSurfaceSize(const Size(1100, 820));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          HomeBaseApp(dependencies: deps, viewModels: vms),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Workout Tracker').first);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Core'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Plank').last);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('workout-radial-timer')), findsOneWidget);
+        expect(find.byKey(const Key('keep-display-on-button')), findsNothing);
+        expect(find.text('Keep Display On'), findsNothing);
+        expect(find.byKey(const Key('workout-chime-toggle-button')), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Minimize workout'));
+        await tester.pumpAndSettle();
+      },
+    );
   });
+}
+
+class _CallbackDndService implements DndService {
+  const _CallbackDndService({
+    required this.onEnable,
+    required this.onRestore,
+  });
+
+  final Future<bool> Function() onEnable;
+  final Future<void> Function() onRestore;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<bool> hasPolicyAccess() async => true;
+
+  @override
+  Future<void> openPolicyAccessSettings() async {}
+
+  @override
+  Future<bool> enableFocusDnd() => onEnable();
+
+  @override
+  Future<void> restorePreviousDnd() => onRestore();
 }

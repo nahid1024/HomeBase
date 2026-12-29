@@ -9,9 +9,17 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
   var platformServicesPlugin: PlatformServicesPlugin?
   weak var mainWindow: NSWindow?
 
+  override func applicationWillFinishLaunching(_ notification: Notification) {
+    super.applicationWillFinishLaunching(notification)
+    if MenuBarController.shouldLaunchInMenuBarOnlyFromDefaults() {
+      NSApp.setActivationPolicy(.accessory)
+    } else {
+      NSApp.setActivationPolicy(.regular)
+    }
+  }
+
   override func applicationDidFinishLaunching(_ notification: Notification) {
     UNUserNotificationCenter.current().delegate = self
-    super.applicationDidFinishLaunching(notification)
     let window = mainWindow ?? mainFlutterWindow
     window?.title = "HomeBase"
 
@@ -19,15 +27,37 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
       NSApp.setActivationPolicy(.accessory)
       window?.orderOut(nil)
     } else {
-      NSApp.setActivationPolicy(.regular)
-      if #available(macOS 14.0, *) {
-        NSApp.activate()
-      } else {
-        NSApp.activate(ignoringOtherApps: true)
+      bringMainWindowToFront()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+        guard self?.menuBarController?.shouldLaunchInMenuBarOnly != true else { return }
+        self?.bringMainWindowToFront()
       }
-      NSRunningApplication.current.activate()
-      window?.orderFrontRegardless()
-      window?.makeKeyAndOrderFront(nil)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+        guard self?.menuBarController?.shouldLaunchInMenuBarOnly != true,
+              !NSApp.isActive
+        else { return }
+        self?.bringMainWindowToFront()
+      }
+    }
+  }
+
+  private func bringMainWindowToFront() {
+    if NSApp.activationPolicy() != .regular {
+      NSApp.setActivationPolicy(.regular)
+    }
+    NSApp.activate(ignoringOtherApps: true)
+    NSRunningApplication.current.activate(
+      options: [.activateAllWindows, .activateIgnoringOtherApps]
+    )
+    if let window = mainWindow
+      ?? mainFlutterWindow
+      ?? NSApp.windows.first(where: { $0 is MainFlutterWindow })
+    {
+      if window.isMiniaturized {
+        window.deminiaturize(nil)
+      }
+      window.orderFrontRegardless()
+      window.makeKeyAndOrderFront(nil)
     }
   }
 
@@ -43,33 +73,14 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
     _ sender: NSApplication,
     hasVisibleWindows flag: Bool
   ) -> Bool {
-    if NSApp.activationPolicy() != .regular {
-      NSApp.setActivationPolicy(.regular)
-    }
-    if #available(macOS 14.0, *) {
-      NSApp.activate()
-    } else {
-      NSApp.activate(ignoringOtherApps: true)
-    }
-    NSRunningApplication.current.activate()
-    if let window = mainWindow
-      ?? mainFlutterWindow
-      ?? NSApp.windows.first(where: { $0 is MainFlutterWindow })
-    {
-      if window.isMiniaturized {
-        window.deminiaturize(nil)
-      }
-      window.orderFrontRegardless()
-      window.makeKeyAndOrderFront(nil)
-    }
+    bringMainWindowToFront()
     return true
   }
 
   override func applicationWillTerminate(_ notification: Notification) {
     menuBarController?.cleanup()
-    platformServicesPlugin?.cleanup()
-    super.applicationWillTerminate(notification)
     flutterEngine?.shutDownEngine()
+    platformServicesPlugin?.cleanup()
   }
 
   func userNotificationCenter(

@@ -108,6 +108,18 @@ class _HomeBaseMultiViewRootState extends State<HomeBaseMultiViewRoot>
     }
   }
 
+  void _handleQuitApp() {
+    unawaited(_pausePomodoroAndQuit());
+  }
+
+  Future<void> _pausePomodoroAndQuit() async {
+    if (widget.viewModels.pomodoro.state.isRunning) {
+      widget.viewModels.pomodoro.pauseTimer();
+      await widget.viewModels.pomodoro.flush();
+    }
+    await MacOsShellBridge.quitApp();
+  }
+
   @override
   void didChangeMetrics() {
     if (!mounted) return;
@@ -152,6 +164,7 @@ class _HomeBaseMultiViewRootState extends State<HomeBaseMultiViewRoot>
             viewModels: widget.viewModels,
             isCompactMenuBarView: isCompact,
             onOpenFullApp: isCompact ? MacOsShellBridge.openFullApp : null,
+            onQuitApp: isCompact ? _handleQuitApp : null,
           ),
         ),
       );

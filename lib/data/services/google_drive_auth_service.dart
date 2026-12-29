@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -68,6 +69,7 @@ class NoopGoogleDriveAuthService implements GoogleDriveAuthService {
 
 class GoogleSignInDriveAuthService implements GoogleDriveAuthService {
   GoogleSignInDriveAuthService({
+    this._prefs,
     String? serverClientId,
     String? macOsClientId,
     GoogleSignIn? googleSignIn,
@@ -79,12 +81,17 @@ class GoogleSignInDriveAuthService implements GoogleDriveAuthService {
            const String.fromEnvironment('GOOGLE_MACOS_CLIENT_ID'),
        _googleSignIn = googleSignIn ?? GoogleSignIn.instance;
 
+  final SharedPreferences? _prefs;
   final String _envServerClientId;
   final String _envMacOsClientId;
   final GoogleSignIn _googleSignIn;
 
   bool _initialized = false;
   GoogleSignInAccount? _currentAccount;
+  String? _cachedEmail;
+
+  String? get _savedEmail => _prefs?.getString('hb.sync.accountEmail');
+  String? get _savedDisplayName => _prefs?.getString('hb.sync.accountName');
 
   @override
   bool get isSupported =>
@@ -137,12 +144,34 @@ class GoogleSignInDriveAuthService implements GoogleDriveAuthService {
   @override
   Future<GoogleDriveAccount?> attemptLightweightRestore() async {
     if (!isSupported) return null;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final email = _cachedEmail ?? _savedEmail;
+      if (email == null || email.isEmpty) return null;
+      try {
+        await _ensureInitialized();
+        await GoogleSignInPlatform.instance.clientAuthorizationTokensForScopes(
+          ClientAuthorizationTokensForScopesParameters(
+            request: AuthorizationRequestDetails(
+              scopes: const [kGoogleDriveAppDataScope],
+              userId: _currentAccount?.id,
+              email: email,
+              promptIfUnauthorized: false,
+            ),
+          ),
+        );
+      } catch (_) {
+        // Keep the saved session even if offline on launch.
+      }
+      return GoogleDriveAccount(email: email, displayName: _savedDisplayName);
+    }
+
     try {
       await _ensureInitialized();
       final attempt = _googleSignIn.attemptLightweightAuthentication();
       if (attempt == null) return null;
       final account = await attempt;
       _currentAccount = account;
+      _cachedEmail = account?.email;
       return account != null ? _toDomainAccount(account) : null;
     } on GoogleDriveConfigException {
       return null;
@@ -159,6 +188,7 @@ class GoogleSignInDriveAuthService implements GoogleDriveAuthService {
         scopeHint: const [kGoogleDriveAppDataScope],
       );
       _currentAccount = account;
+      _cachedEmail = account.email;
       // Ensure Drive AppData scope is granted immediately during connect.
       final authz =
           await account.authorizationClient.authorizationForScopes(
@@ -191,6 +221,7 @@ class GoogleSignInDriveAuthService implements GoogleDriveAuthService {
   @override
   Future<void> signOut() async {
     _currentAccount = null;
+    _cachedEmail = null;
     if (!_initialized) return;
     try {
       await _googleSignIn.signOut();
@@ -203,6 +234,44 @@ class GoogleSignInDriveAuthService implements GoogleDriveAuthService {
   Future<String?> getAccessToken({bool interactive = false}) async {
     if (!isSupported) return null;
     await _ensureInitialized();
+
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final email = _currentAccount?.email ?? _cachedEmail ?? _savedEmail;
+      if (email != null && email.isNotEmpty) {
+        final tokens = await GoogleSignInPlatform.instance
+            .clientAuthorizationTokensForScopes(
+              ClientAuthorizationTokensForScopesParameters(
+                request: AuthorizationRequestDetails(
+                  scopes: const [kGoogleDriveAppDataScope],
+                  email: email,
+                  userId: _currentAccount?.id,
+                  promptIfUnauthorized: interactive,
+                ),
+              ),
+            );
+        final token = tokens?.accessToken;
+        if (token != null && token.isNotEmpty) {
+          return token;
+        }
+      }
+      if (interactive) {
+        final account = await signIn();
+        if (account != null) {
+          final client =
+              _currentAccount?.authorizationClient ??
+              _googleSignIn.authorizationClient;
+          final authz =
+              await client.authorizationForScopes(
+                const [kGoogleDriveAppDataScope],
+              ) ??
+              await client.authorizeScopes(const [kGoogleDriveAppDataScope]);
+          if (authz.accessToken.isNotEmpty) {
+            return authz.accessToken;
+          }
+        }
+      }
+      return null;
+    }
 
     final client =
         _currentAccount?.authorizationClient ?? _googleSignIn.authorizationClient;

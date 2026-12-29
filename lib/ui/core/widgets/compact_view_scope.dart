@@ -7,11 +7,13 @@ class CompactViewScope extends InheritedWidget {
     super.key,
     required this.isCompact,
     this.onOpenFullApp,
+    this.onQuitApp,
     required super.child,
   });
 
   final bool isCompact;
   final VoidCallback? onOpenFullApp;
+  final VoidCallback? onQuitApp;
 
   static CompactViewScope? maybeOf(BuildContext context) {
     return context.dependOnInheritedWidgetOfExactType<CompactViewScope>();
@@ -26,6 +28,7 @@ class CompactViewScope extends InheritedWidget {
   @override
   bool updateShouldNotify(CompactViewScope oldWidget) {
     return isCompact != oldWidget.isCompact ||
-        onOpenFullApp != oldWidget.onOpenFullApp;
+        onOpenFullApp != oldWidget.onOpenFullApp ||
+        onQuitApp != oldWidget.onQuitApp;
   }
 }

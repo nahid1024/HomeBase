@@ -128,6 +128,17 @@ abstract final class MacOsShellBridge {
     }
   }
 
+  static Future<void> quitApp() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('quitApp');
+    } on MissingPluginException {
+      // No-op on non-macOS embedders.
+    } on PlatformException {
+      // Ignore transient platform channel errors.
+    }
+  }
+
   static Future<void> updateMenuBarTimer(String? text) async {
     if (kIsWeb) return;
     try {

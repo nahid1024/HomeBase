@@ -23,8 +23,11 @@ class GoogleDriveSyncController extends ChangeNotifier {
     this._onRemoteApplied,
     DateTime Function()? nowProvider,
     this._debounceDuration = const Duration(seconds: 5),
-    this._periodicInterval = const Duration(minutes: 15),
-  }) : _nowProvider = nowProvider ?? DateTime.now {
+    Duration? periodicInterval = const Duration(minutes: 15),
+  }) : _nowProvider = nowProvider ?? DateTime.now,
+       _periodicInterval = (periodicInterval != null && periodicInterval > Duration.zero)
+           ? periodicInterval
+           : null {
     _changeTracker.addListener(_handleLocalChange);
   }
 
@@ -44,7 +47,7 @@ class GoogleDriveSyncController extends ChangeNotifier {
   final Future<void> Function()? _onRemoteApplied;
   final DateTime Function() _nowProvider;
   final Duration _debounceDuration;
-  final Duration _periodicInterval;
+  Duration? _periodicInterval;
 
   GoogleDriveSyncState _state = GoogleDriveSyncState.disconnected;
   GoogleDriveAccount? _account;
@@ -54,7 +57,6 @@ class GoogleDriveSyncController extends ChangeNotifier {
   Timer? _periodicTimer;
   Future<bool>? _inFlightSync;
   bool _pendingSyncAfterFlight = false;
-  bool _hasLocalPendingChanges = false;
   bool _disposed = false;
 
   GoogleDriveSyncState get state => _state;
@@ -64,6 +66,18 @@ class GoogleDriveSyncController extends ChangeNotifier {
   bool get isConnected => _state != GoogleDriveSyncState.disconnected;
   bool get isSyncing => _state == GoogleDriveSyncState.syncing;
   bool get isAuthSupported => _authService.isSupported;
+  Duration? get periodicInterval => _periodicInterval;
+
+  void setPeriodicInterval(Duration? interval) {
+    final normalized =
+        (interval != null && interval > Duration.zero) ? interval : null;
+    if (_periodicInterval == normalized) return;
+    _periodicInterval = normalized;
+    if (isConnected) {
+      _startPeriodicTimer();
+    }
+    notifyListeners();
+  }
 
   String get _deviceId {
     final existing = _prefs.getString(_kDeviceId);
@@ -131,7 +145,6 @@ class GoogleDriveSyncController extends ChangeNotifier {
     _periodicTimer?.cancel();
     _periodicTimer = null;
     _pendingSyncAfterFlight = false;
-    _hasLocalPendingChanges = false;
 
     await _authService.signOut();
     await Future.wait([
@@ -147,17 +160,6 @@ class GoogleDriveSyncController extends ChangeNotifier {
     _lastError = null;
     _state = GoogleDriveSyncState.disconnected;
     notifyListeners();
-  }
-
-  Future<void> onAppResumed() async {
-    if (_disposed || !isConnected) return;
-    final last = _lastSyncedAt;
-    final recentlySynced =
-        last != null &&
-        _nowProvider().toUtc().difference(last) < const Duration(seconds: 10);
-    if (_hasLocalPendingChanges || !recentlySynced) {
-      await syncNow(userInitiated: false);
-    }
   }
 
   Future<bool> syncNow({bool userInitiated = false}) {
@@ -197,6 +199,7 @@ class GoogleDriveSyncController extends ChangeNotifier {
       await _onBeforeSync?.call();
 
       var token = await _authService.getAccessToken(interactive: userInitiated);
+      if (_disposed) return false;
       if (token == null || token.isEmpty) {
         _state = GoogleDriveSyncState.error;
         _lastError = 'Reconnect Google Drive to grant sync permission.';
@@ -270,17 +273,19 @@ class GoogleDriveSyncController extends ChangeNotifier {
         await _prefs.setString(_kRemoteFileId, uploaded.fileId);
       }
 
-      _hasLocalPendingChanges = false;
+      if (_disposed) return false;
       _lastSyncedAt = _nowProvider().toUtc();
       await _prefs.setInt(
         _kLastSyncedAt,
         _lastSyncedAt!.millisecondsSinceEpoch,
       );
+      if (_disposed) return false;
       _state = GoogleDriveSyncState.idle;
       _lastError = null;
       notifyListeners();
       return true;
     } catch (e) {
+      if (_disposed) return false;
       _state = GoogleDriveSyncState.error;
       _lastError = _friendlyError(e);
       notifyListeners();
@@ -314,7 +319,6 @@ class GoogleDriveSyncController extends ChangeNotifier {
 
   void _handleLocalChange() {
     if (_disposed || !isConnected) return;
-    _hasLocalPendingChanges = true;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(_debounceDuration, () {
       if (!_disposed && isConnected) {
@@ -325,7 +329,10 @@ class GoogleDriveSyncController extends ChangeNotifier {
 
   void _startPeriodicTimer() {
     _periodicTimer?.cancel();
-    _periodicTimer = Timer.periodic(_periodicInterval, (_) {
+    _periodicTimer = null;
+    final interval = _periodicInterval;
+    if (interval == null || interval <= Duration.zero) return;
+    _periodicTimer = Timer.periodic(interval, (_) {
       if (!_disposed && isConnected) {
         unawaited(syncNow(userInitiated: false));
       }

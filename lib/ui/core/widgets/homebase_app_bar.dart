@@ -28,14 +28,25 @@ class HomeBaseAppBar extends StatelessWidget {
     final isDockedSidebarOpen = sidebarScope?.isDockedOpen ?? false;
     final isWideDesktop = sidebarScope?.isWideDesktop ?? false;
     final onOpenFullApp = compactScope?.onOpenFullApp;
-    final showCompactFullAppButton =
+    final onQuitApp = compactScope?.onQuitApp;
+    final showCompactTrailing =
         trailing == null &&
         (compactScope?.isCompact ?? false) &&
-        onOpenFullApp != null;
+        (onOpenFullApp != null || onQuitApp != null);
     final effectiveTrailing =
         trailing ??
-        (showCompactFullAppButton
-            ? _CompactFullAppButton(onPressed: onOpenFullApp)
+        (showCompactTrailing
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onOpenFullApp != null)
+                    _CompactFullAppButton(onPressed: onOpenFullApp),
+                  if (onOpenFullApp != null && onQuitApp != null)
+                    const SizedBox(width: 6),
+                  if (onQuitApp != null)
+                    _CompactQuitButton(onPressed: onQuitApp),
+                ],
+              )
             : null);
 
     return Material(
@@ -155,6 +166,48 @@ class _CompactFullAppButton extends StatelessWidget {
                   style: HomeBaseTypography.labelMd(color: colors.primary),
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactQuitButton extends StatelessWidget {
+  const _CompactQuitButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final hb = context.hbColors;
+    return Tooltip(
+      message: 'Quit HomeBase',
+      child: Material(
+        color: hb.surfaceVariantTint,
+        shape: CircleBorder(
+          side: BorderSide(color: colors.outlineVariant, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('quit-app-button'),
+          onTap: onPressed,
+          customBorder: const CircleBorder(),
+          child: SizedBox(
+            width: 32,
+            height: 32,
+            child: Center(
+              child: Semantics(
+                label: 'Quit HomeBase',
+                button: true,
+                child: Icon(
+                  Icons.power_settings_new,
+                  size: 16,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
             ),
           ),
         ),

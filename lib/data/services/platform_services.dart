@@ -254,7 +254,9 @@ class PlatformDndService implements DndService {
 
   @override
   bool get isSupported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.macOS);
 
   @override
   Future<bool> hasPolicyAccess() async {

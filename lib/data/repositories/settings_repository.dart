@@ -22,6 +22,7 @@ class SettingsRepository {
   static const String _kCurrencySymbol = 'hb.settings.currencySymbol';
   static const String _kMenuBarIconEnabled = 'hb.settings.menuBarIconEnabled';
   static const String _kLaunchBehavior = 'hb.settings.launchBehavior';
+  static const String _kSyncIntervalMinutes = 'hb.settings.syncIntervalMinutes';
   static const String _kSyncedSettingsUpdatedAt = 'hb.sync.settingsUpdatedAt';
 
   AppSettings load() {
@@ -65,6 +66,9 @@ class SettingsRepository {
       launchBehavior: menuBarIconEnabled
           ? parsedLaunchBehavior
           : MacOsLaunchBehavior.fullApp,
+      syncIntervalMinutes: AppSettings.normalizeSyncIntervalMinutes(
+        _prefs.getInt(_kSyncIntervalMinutes),
+      ),
     );
   }
 
@@ -110,6 +114,7 @@ class SettingsRepository {
         _kLaunchBehavior,
         settings.effectiveLaunchBehavior.name,
       ),
+      _prefs.setInt(_kSyncIntervalMinutes, settings.syncIntervalMinutes),
     ]);
   }
 
@@ -147,6 +152,7 @@ class SettingsRepository {
       _prefs.remove(_kCurrencySymbol),
       _prefs.remove(_kMenuBarIconEnabled),
       _prefs.remove(_kLaunchBehavior),
+      _prefs.remove(_kSyncIntervalMinutes),
       _prefs.remove(_kSyncedSettingsUpdatedAt),
     ]);
   }

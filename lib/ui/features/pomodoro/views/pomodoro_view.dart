@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -726,12 +727,25 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
   bool _isResettingRing = false;
 
   @override
+  void initState() {
+    super.initState();
+    final state = widget.viewModel.state;
+    if (state.mode == PomodoroMode.focus && state.dndEnabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_promptDndAccessIfNeeded());
+      });
+    }
+  }
+
+  @override
   void dispose() {
     DisplayWakeLock.setEnabled(false);
     super.dispose();
   }
 
   void _toggleKeepScreenOn() {
+    if (!DisplayWakeLock.isSupported) return;
     final next = !_keepScreenOn;
     setState(() => _keepScreenOn = next);
     DisplayWakeLock.setEnabled(next);
@@ -745,6 +759,10 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
   Future<void> _toggleDnd(bool nextValue) async {
     widget.viewModel.setDnd(nextValue);
     if (!nextValue) return;
+    await _promptDndAccessIfNeeded();
+  }
+
+  Future<void> _promptDndAccessIfNeeded() async {
     final service = widget.dndService;
     if (service == null || !service.isSupported) return;
     final hasAccess = await service.hasPolicyAccess();
@@ -753,6 +771,8 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
       context: context,
       builder: (dialogContext) {
         final colors = dialogContext.colors;
+        final isMacOs =
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
         return AlertDialog(
           backgroundColor: colors.surfaceContainerLowest,
           shape: RoundedRectangleBorder(
@@ -760,11 +780,15 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
             side: BorderSide(color: colors.outlineVariant),
           ),
           title: Text(
-            'Allow Do Not Disturb Access?',
+            isMacOs
+                ? 'Set Up macOS Do Not Disturb?'
+                : 'Allow Do Not Disturb Access?',
             style: HomeBaseTypography.titleLg(color: colors.onSurface),
           ),
           content: Text(
-            'Grant Do Not Disturb access so HomeBase can apply Priority Only mode during focus sessions and restore your previous settings automatically.',
+            isMacOs
+                ? 'macOS requires a one-time Apple Shortcut ("HomeBase DND") so HomeBase can toggle Do Not Disturb silently in the background during focus sessions. Tap Install Shortcut and click Add Shortcut (or Replace if updating).'
+                : 'Grant Do Not Disturb access so HomeBase can apply Priority Only mode during focus sessions and restore your previous settings automatically.',
             style: HomeBaseTypography.bodyMd(color: colors.onSurfaceVariant),
           ),
           actions: [
@@ -774,7 +798,7 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
             ),
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Open Settings'),
+              child: Text(isMacOs ? 'Install Shortcut' : 'Open Settings'),
             ),
           ],
         );
@@ -932,6 +956,9 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
         sessionIndex: suggestion.nextSessionIndex,
         autoStart: true,
       );
+      if (suggestion.nextMode == PomodoroMode.focus && vm.state.dndEnabled) {
+        unawaited(_promptDndAccessIfNeeded());
+      }
     } else if (action == 'restart_cycle') {
       DisplayWakeLock.setEnabled(false);
       vm.restartCycle(autoStart: false);
@@ -1153,18 +1180,19 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
                                 spacing: 10,
                                 runSpacing: 10,
                                 children: [
-                                  _OverlayTogglePill(
-                                    key: const Key('pomodoro-wakelock-button'),
-                                    active: _keepScreenOn,
-                                    icon: _keepScreenOn
-                                        ? Icons.light_mode
-                                        : Icons.screen_lock_portrait,
-                                    label: _keepScreenOn
-                                        ? 'Screen Kept On'
-                                        : 'Keep Screen On',
-                                    activeBg: hb.surfaceVariantTint,
-                                    onTap: _toggleKeepScreenOn,
-                                  ),
+                                  if (DisplayWakeLock.isSupported)
+                                    _OverlayTogglePill(
+                                      key: const Key('pomodoro-wakelock-button'),
+                                      active: _keepScreenOn,
+                                      icon: _keepScreenOn
+                                          ? Icons.light_mode
+                                          : Icons.screen_lock_portrait,
+                                      label: _keepScreenOn
+                                          ? 'Screen Kept On'
+                                          : 'Keep Screen On',
+                                      activeBg: hb.surfaceVariantTint,
+                                      onTap: _toggleKeepScreenOn,
+                                    ),
                                   _OverlayTogglePill(
                                     key: const Key('pomodoro-dnd-button'),
                                     active: state.dndEnabled,

@@ -34,6 +34,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     self.title = "HomeBase"
     self.setAccessibilityIdentifier("homebase-main-window")
     self.isReleasedWhenClosed = false
+    self.isRestorable = false
     self.delegate = self
 
     let controller = MenuBarController(

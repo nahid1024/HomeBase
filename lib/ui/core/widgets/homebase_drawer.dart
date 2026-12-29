@@ -52,6 +52,10 @@ class HomeBaseDrawer extends StatelessWidget {
           Navigator.of(context).pop();
           callback();
         },
+        onQuitAppSelected: (callback) {
+          Navigator.of(context).pop();
+          callback();
+        },
       ),
     );
   }
@@ -94,6 +98,7 @@ class HomeBaseSidebar extends StatelessWidget {
           onCloseOrCollapse: onCollapse,
           onSelectDestination: onSelectDestination,
           onOpenFullAppSelected: (callback) => callback(),
+          onQuitAppSelected: (callback) => callback(),
         ),
       ),
     );
@@ -108,6 +113,7 @@ class _SidebarContent extends StatelessWidget {
     required this.onCloseOrCollapse,
     required this.onSelectDestination,
     required this.onOpenFullAppSelected,
+    required this.onQuitAppSelected,
   });
 
   final AppDestination currentDestination;
@@ -116,14 +122,18 @@ class _SidebarContent extends StatelessWidget {
   final VoidCallback? onCloseOrCollapse;
   final ValueChanged<AppDestination> onSelectDestination;
   final void Function(VoidCallback callback) onOpenFullAppSelected;
+  final void Function(VoidCallback callback) onQuitAppSelected;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final compactScope = CompactViewScope.maybeOf(context);
     final onOpenFullApp = compactScope?.onOpenFullApp;
+    final onQuitApp = compactScope?.onQuitApp;
     final showOpenFullApp =
         (compactScope?.isCompact ?? false) && onOpenFullApp != null;
+    final showQuitApp =
+        (compactScope?.isCompact ?? false) && onQuitApp != null;
 
     return SafeArea(
       child: Padding(
@@ -236,6 +246,16 @@ class _SidebarContent extends StatelessWidget {
                     isSelected: currentDestination == AppDestination.settings,
                     onTap: () => onSelectDestination(AppDestination.settings),
                   ),
+                  if (showQuitApp) ...[
+                    const SizedBox(height: 4),
+                    _DrawerActionTile(
+                      key: const Key('drawer-quit-app-button'),
+                      icon: Icons.power_settings_new,
+                      label: 'Quit HomeBase',
+                      foregroundColor: colors.error,
+                      onTap: () => onQuitAppSelected(onQuitApp),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -340,15 +360,18 @@ class _DrawerActionTile extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.foregroundColor,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final Color? foregroundColor;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final effectiveColor = foregroundColor ?? colors.primary;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
@@ -363,12 +386,12 @@ class _DrawerActionTile extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               children: [
-                Icon(icon, size: 20, color: colors.primary),
+                Icon(icon, size: 20, color: effectiveColor),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     label,
-                    style: HomeBaseTypography.labelLg(color: colors.primary),
+                    style: HomeBaseTypography.labelLg(color: effectiveColor),
                   ),
                 ),
               ],

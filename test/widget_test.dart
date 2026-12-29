@@ -544,6 +544,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 2));
     expect(find.byKey(const Key('workout-radial-timer')), findsOneWidget);
+    expect(find.byKey(const Key('keep-display-on-button')), findsOneWidget);
+    expect(find.text('Keep Display On'), findsOneWidget);
+    expect(find.byKey(const Key('workout-chime-toggle-button')), findsOneWidget);
     expect(find.text('00:43'), findsOneWidget);
     await tester.tap(find.text('Finish'));
     await tester.pumpAndSettle();

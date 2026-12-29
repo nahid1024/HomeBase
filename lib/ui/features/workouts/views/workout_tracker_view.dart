@@ -1973,6 +1973,7 @@ class _ActiveWorkoutScreenState extends State<_ActiveWorkoutScreen> {
   }
 
   void _toggleKeepDisplayOn() {
+    if (!DisplayWakeLock.isSupported) return;
     final next = !_keepDisplayOn;
     setState(() => _keepDisplayOn = next);
     DisplayWakeLock.setEnabled(next);
@@ -2154,62 +2155,65 @@ class _ActiveWorkoutScreenState extends State<_ActiveWorkoutScreen> {
                                   spacing: 10,
                                   runSpacing: 10,
                                   children: [
-                                    Semantics(
-                                      button: true,
-                                      toggled: _keepDisplayOn,
-                                      label: 'Keep Display On',
-                                      child: Material(
-                                        color: _keepDisplayOn
-                                            ? hb.surfaceVariantTint
-                                            : colors.surfaceContainerLowest,
-                                        shape: StadiumBorder(
-                                          side: BorderSide(
-                                            color: _keepDisplayOn
-                                                ? colors.primary
-                                                : colors.outlineVariant,
-                                          ),
-                                        ),
-                                        clipBehavior: Clip.antiAlias,
-                                        child: InkWell(
-                                          key: const Key(
-                                            'keep-display-on-button',
-                                          ),
-                                          onTap: _toggleKeepDisplayOn,
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 16,
-                                              vertical: 10,
+                                    if (DisplayWakeLock.isSupported)
+                                      Semantics(
+                                        button: true,
+                                        toggled: _keepDisplayOn,
+                                        label: 'Keep Display On',
+                                        child: Material(
+                                          color: _keepDisplayOn
+                                              ? hb.surfaceVariantTint
+                                              : colors.surfaceContainerLowest,
+                                          shape: StadiumBorder(
+                                            side: BorderSide(
+                                              color: _keepDisplayOn
+                                                  ? colors.primary
+                                                  : colors.outlineVariant,
                                             ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  _keepDisplayOn
-                                                      ? Icons.light_mode
-                                                      : Icons
-                                                            .light_mode_outlined,
-                                                  size: 18,
-                                                  color: _keepDisplayOn
-                                                      ? colors.primary
-                                                      : colors.onSurfaceVariant,
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Text(
-                                                  'Keep Display On',
-                                                  style:
-                                                      HomeBaseTypography.labelMd(
-                                                        color: _keepDisplayOn
-                                                            ? colors.primary
-                                                            : colors
-                                                                  .onSurfaceVariant,
-                                                      ),
-                                                ),
-                                              ],
+                                          ),
+                                          clipBehavior: Clip.antiAlias,
+                                          child: InkWell(
+                                            key: const Key(
+                                              'keep-display-on-button',
+                                            ),
+                                            onTap: _toggleKeepDisplayOn,
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 16,
+                                                    vertical: 10,
+                                                  ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    _keepDisplayOn
+                                                        ? Icons.light_mode
+                                                        : Icons
+                                                              .light_mode_outlined,
+                                                    size: 18,
+                                                    color: _keepDisplayOn
+                                                        ? colors.primary
+                                                        : colors
+                                                              .onSurfaceVariant,
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Text(
+                                                    'Keep Display On',
+                                                    style:
+                                                        HomeBaseTypography.labelMd(
+                                                          color: _keepDisplayOn
+                                                              ? colors.primary
+                                                              : colors
+                                                                    .onSurfaceVariant,
+                                                        ),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
                                     Semantics(
                                       button: true,
                                       toggled: widget.viewModel.chimeEnabled,

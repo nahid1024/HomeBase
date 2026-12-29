@@ -25,12 +25,14 @@ class HomeBaseApp extends StatefulWidget {
     this.viewModels,
     this.isCompactMenuBarView = false,
     this.onOpenFullApp,
+    this.onQuitApp,
   });
 
   final HomeBaseDependencies? dependencies;
   final HomeBaseViewModels? viewModels;
   final bool isCompactMenuBarView;
   final VoidCallback? onOpenFullApp;
+  final VoidCallback? onQuitApp;
 
   @override
   State<HomeBaseApp> createState() => _HomeBaseAppState();
@@ -45,6 +47,7 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
   late final ExpenseViewModel _expenseViewModel;
   late final WorkoutViewModel _workoutViewModel;
   GoogleDriveSyncController? _syncController;
+  VoidCallback? _syncIntervalListener;
   late final bool _ownsViewModels;
   late final bool _ownsSyncController;
 
@@ -96,6 +99,7 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
           backupService: deps.backupService,
           changeTracker: deps.changeTracker,
           prefs: deps.prefs,
+          periodicInterval: _settingsViewModel.settings.syncIntervalDuration,
           onBeforeSync: () => Future.wait([
             _settingsViewModel.flush(),
             _myDayViewModel.flush(),
@@ -118,6 +122,12 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
             ]);
           },
         );
+        _syncIntervalListener = () {
+          _syncController?.setPeriodicInterval(
+            _settingsViewModel.settings.syncIntervalDuration,
+          );
+        };
+        _settingsViewModel.addListener(_syncIntervalListener!);
         unawaited(_hydrateFromDependencies());
       } else {
         _ownsSyncController = false;
@@ -186,6 +196,7 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (widget.isCompactMenuBarView) return;
     if (state == AppLifecycleState.resumed) {
       unawaited(_myDayViewModel.checkDayRollover());
       unawaited(_expenseViewModel.checkMonthRollover());
@@ -193,8 +204,9 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
       unawaited(_syncCalendarEvents());
       _pomodoroViewModel.syncFromClock();
       _workoutViewModel.syncFromClock();
-      if (!widget.isCompactMenuBarView) {
-        unawaited(_syncController?.onAppResumed());
+    } else if (state == AppLifecycleState.detached) {
+      if (_pomodoroViewModel.state.isRunning) {
+        _pomodoroViewModel.pauseTimer();
       }
     }
   }
@@ -206,6 +218,9 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
     }
     WidgetsBinding.instance.removeObserver(this);
     _isDesktopSidebarOpen.dispose();
+    if (_syncIntervalListener != null) {
+      _settingsViewModel.removeListener(_syncIntervalListener!);
+    }
     if (_ownsSyncController) {
       _syncController?.dispose();
     }
@@ -310,6 +325,7 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
         app = CompactViewScope(
           isCompact: widget.isCompactMenuBarView,
           onOpenFullApp: widget.onOpenFullApp,
+          onQuitApp: widget.onQuitApp,
           child: app,
         );
         if (widget.isCompactMenuBarView) {
@@ -317,6 +333,9 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
             bindings: <ShortcutActivator, VoidCallback>{
               const SingleActivator(LogicalKeyboardKey.escape):
                   _handleCompactEscape,
+              if (widget.onQuitApp != null)
+                const SingleActivator(LogicalKeyboardKey.keyQ, meta: true):
+                    widget.onQuitApp!,
             },
             child: app,
           );
