@@ -20,12 +20,22 @@ class SettingsRepository {
   static const String _kChimeSoundTitle = 'hb.settings.chimeSoundTitle';
   static const String _kCurrencyCode = 'hb.settings.currencyCode';
   static const String _kCurrencySymbol = 'hb.settings.currencySymbol';
+  static const String _kMenuBarIconEnabled = 'hb.settings.menuBarIconEnabled';
+  static const String _kLaunchBehavior = 'hb.settings.launchBehavior';
+  static const String _kSyncedSettingsUpdatedAt = 'hb.sync.settingsUpdatedAt';
 
   AppSettings load() {
     const defaults = AppSettings();
     final themeName = _prefs.getString(_kThemeId);
     final modeName = _prefs.getString(_kThemeMode);
     final defaultProfile = _prefs.getString(_kDefaultProfile);
+    final menuBarIconEnabled =
+        _prefs.getBool(_kMenuBarIconEnabled) ?? defaults.menuBarIconEnabled;
+    final launchName = _prefs.getString(_kLaunchBehavior);
+    final parsedLaunchBehavior = MacOsLaunchBehavior.values.firstWhere(
+      (b) => b.name == launchName,
+      orElse: () => defaults.launchBehavior,
+    );
 
     return AppSettings(
       themeId: HomeBaseThemeId.values.firstWhere(
@@ -51,6 +61,25 @@ class SettingsRepository {
       currencyCode: _prefs.getString(_kCurrencyCode) ?? defaults.currencyCode,
       currencySymbol:
           _prefs.getString(_kCurrencySymbol) ?? defaults.currencySymbol,
+      menuBarIconEnabled: menuBarIconEnabled,
+      launchBehavior: menuBarIconEnabled
+          ? parsedLaunchBehavior
+          : MacOsLaunchBehavior.fullApp,
+    );
+  }
+
+  DateTime getSyncedSettingsUpdatedAt() {
+    final ms = _prefs.getInt(_kSyncedSettingsUpdatedAt);
+    if (ms == null) {
+      return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    }
+    return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  }
+
+  Future<void> setSyncedSettingsUpdatedAt(DateTime utc) async {
+    await _prefs.setInt(
+      _kSyncedSettingsUpdatedAt,
+      utc.toUtc().millisecondsSinceEpoch,
     );
   }
 
@@ -76,7 +105,31 @@ class SettingsRepository {
       _prefs.setString(_kChimeSoundTitle, settings.chimeSoundTitle),
       _prefs.setString(_kCurrencyCode, settings.currencyCode),
       _prefs.setString(_kCurrencySymbol, settings.currencySymbol),
+      _prefs.setBool(_kMenuBarIconEnabled, settings.menuBarIconEnabled),
+      _prefs.setString(
+        _kLaunchBehavior,
+        settings.effectiveLaunchBehavior.name,
+      ),
     ]);
+  }
+
+  /// Applies cross-device synced settings while preserving all device-local
+  /// settings (macOS menu bar / launch behavior, Auto-DND, chime URI, calendars).
+  Future<void> saveSyncedSettingsOnly(
+    AppSettings remoteSettings,
+    DateTime updatedAtUtc,
+  ) async {
+    final current = load();
+    final merged = current.copyWith(
+      themeId: remoteSettings.themeId,
+      themeMode: remoteSettings.themeMode,
+      defaultRoutineProfile: remoteSettings.defaultRoutineProfile,
+      use24HourClock: remoteSettings.use24HourClock,
+      currencyCode: remoteSettings.currencyCode,
+      currencySymbol: remoteSettings.currencySymbol,
+    );
+    await save(merged);
+    await setSyncedSettingsUpdatedAt(updatedAtUtc);
   }
 
   Future<void> reset() async {
@@ -92,6 +145,9 @@ class SettingsRepository {
       _prefs.remove(_kChimeSoundTitle),
       _prefs.remove(_kCurrencyCode),
       _prefs.remove(_kCurrencySymbol),
+      _prefs.remove(_kMenuBarIconEnabled),
+      _prefs.remove(_kLaunchBehavior),
+      _prefs.remove(_kSyncedSettingsUpdatedAt),
     ]);
   }
 }

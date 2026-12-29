@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/models/routine_models.dart';
@@ -252,7 +253,8 @@ class PlatformDndService implements DndService {
   );
 
   @override
-  bool get isSupported => true;
+  bool get isSupported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   @override
   Future<bool> hasPolicyAccess() async {
@@ -307,7 +309,8 @@ class PlatformChimeService implements ChimeService {
   );
 
   @override
-  bool get supportsPicker => true;
+  bool get supportsPicker =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   @override
   Future<void> playChime({String? soundUri}) async {

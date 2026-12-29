@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/models/routine_models.dart';
 import '../database/app_database.dart' as db;
+import '../services/sync_change_tracker.dart';
+import '../services/sync_merge_engine.dart';
 
 class MyDaySnapshot {
   const MyDaySnapshot({
@@ -22,14 +24,37 @@ class MyDaySnapshot {
 }
 
 class MyDayRepository {
-  MyDayRepository(this._database, this._prefs);
+  MyDayRepository(
+    this._database,
+    this._prefs, {
+    this._changeTracker,
+    DateTime Function()? nowProvider,
+  }) : _nowProvider = nowProvider ?? DateTime.now;
 
   final db.AppDatabase _database;
   final SharedPreferences _prefs;
+  final SyncChangeTracker? _changeTracker;
+  final DateTime Function() _nowProvider;
 
   static const String _kActiveProfileId = 'hb.myday.activeProfileId';
   static const String _kIsPaused = 'hb.myday.isPaused';
   static const String _kLastResetDate = 'hb.myday.lastResetDate';
+  static const String _kMyDayPrefsUpdatedAt = 'hb.sync.myDayPrefsUpdatedAt';
+
+  DateTime _nowUtc() => _nowProvider().toUtc();
+
+  DateTime getMyDayPrefsUpdatedAt() {
+    final ms = _prefs.getInt(_kMyDayPrefsUpdatedAt);
+    if (ms == null) return db.AppDatabase.epochZero;
+    return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  }
+
+  Future<void> setMyDayPrefsUpdatedAt(DateTime utc) async {
+    await _prefs.setInt(
+      _kMyDayPrefsUpdatedAt,
+      utc.toUtc().millisecondsSinceEpoch,
+    );
+  }
 
   static String formatDayKey(DateTime date) {
     final y = date.year.toString().padLeft(4, '0');
@@ -43,18 +68,26 @@ class MyDayRepository {
     final lastKey = _prefs.getString(_kLastResetDate);
     if (lastKey == todayKey) return false;
 
+    final nowUtc = now.toUtc();
     if (lastKey != null) {
       await _database.update(_database.routineBlocks).write(
-        const db.RoutineBlocksCompanion(isCompleted: Value(false)),
+        db.RoutineBlocksCompanion(
+          isCompleted: const Value(false),
+          updatedAt: Value(nowUtc),
+        ),
       );
+      await _prefs.setString(_kLastResetDate, todayKey);
+      await setMyDayPrefsUpdatedAt(nowUtc);
+      _changeTracker?.markDirty(at: nowUtc);
+      return true;
     }
     await _prefs.setString(_kLastResetDate, todayKey);
-    return lastKey != null;
+    return false;
   }
 
   Future<MyDaySnapshot> loadSnapshot({DateTime? now}) async {
     await _database.ensureMinimalDefaults();
-    await applyDailyRolloverIfNeeded(now ?? DateTime.now());
+    await applyDailyRolloverIfNeeded(now ?? _nowProvider());
 
     final profileRows = await (_database.select(_database.routineProfiles)
           ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
@@ -117,80 +150,149 @@ class MyDayRepository {
     required String profileId,
     required bool isPaused,
   }) async {
+    final nowUtc = _nowUtc();
     await Future.wait([
       _prefs.setString(_kActiveProfileId, profileId),
       _prefs.setBool(_kIsPaused, isPaused),
+      setMyDayPrefsUpdatedAt(nowUtc),
     ]);
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> saveLastResetDate(String dayKey) async {
-    await _prefs.setString(_kLastResetDate, dayKey);
+    final nowUtc = _nowUtc();
+    await Future.wait([
+      _prefs.setString(_kLastResetDate, dayKey),
+      setMyDayPrefsUpdatedAt(nowUtc),
+    ]);
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> insertProfile(RoutineProfile profile, int sortOrder) async {
+    final nowUtc = _nowUtc();
     await _database.transaction(() async {
+      await _database.clearTombstone(SyncEntityTypes.routineProfiles, profile.id);
       await _database.into(_database.routineProfiles).insert(
         db.RoutineProfilesCompanion.insert(
           id: profile.id,
           name: profile.name,
           sortOrder: sortOrder,
+          updatedAt: Value(nowUtc),
         ),
         mode: InsertMode.insertOrReplace,
       );
       for (final block in profile.blocks) {
+        await _database.clearTombstone(SyncEntityTypes.routineBlocks, block.id);
         await _database.into(_database.routineBlocks).insert(
-          _blockCompanion(profile.id, block),
+          _blockCompanion(profile.id, block, nowUtc),
           mode: InsertMode.insertOrReplace,
         );
       }
     });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> renameProfile({
     required String id,
     required String name,
   }) async {
+    final nowUtc = _nowUtc();
     await (_database.update(_database.routineProfiles)
           ..where((t) => t.id.equals(id)))
-        .write(db.RoutineProfilesCompanion(name: Value(name)));
+        .write(
+          db.RoutineProfilesCompanion(
+            name: Value(name),
+            updatedAt: Value(nowUtc),
+          ),
+        );
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> deleteProfile(String id) async {
-    await (_database.delete(_database.routineProfiles)
-          ..where((t) => t.id.equals(id)))
-        .go();
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      final childBlocks = await (_database.select(_database.routineBlocks)
+            ..where((t) => t.profileId.equals(id)))
+          .get();
+      for (final block in childBlocks) {
+        await _database.recordTombstone(
+          SyncEntityTypes.routineBlocks,
+          block.id,
+          nowUtc,
+        );
+      }
+      await _database.recordTombstone(
+        SyncEntityTypes.routineProfiles,
+        id,
+        nowUtc,
+      );
+      await (_database.delete(_database.routineProfiles)
+            ..where((t) => t.id.equals(id)))
+          .go();
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> upsertBlock({
     required String profileId,
     required RoutineBlock block,
   }) async {
-    await _database.into(_database.routineBlocks).insertOnConflictUpdate(
-      _blockCompanion(profileId, block),
-    );
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      await _database.clearTombstone(SyncEntityTypes.routineBlocks, block.id);
+      await _database.into(_database.routineBlocks).insertOnConflictUpdate(
+        _blockCompanion(profileId, block, nowUtc),
+      );
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> deleteBlock(String id) async {
-    await (_database.delete(_database.routineBlocks)
-          ..where((t) => t.id.equals(id)))
-        .go();
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      await _database.recordTombstone(
+        SyncEntityTypes.routineBlocks,
+        id,
+        nowUtc,
+      );
+      await (_database.delete(_database.routineBlocks)
+            ..where((t) => t.id.equals(id)))
+          .go();
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> replaceBlocksForProfile({
     required String profileId,
     required List<RoutineBlock> blocks,
   }) async {
+    final nowUtc = _nowUtc();
     await _database.transaction(() async {
+      final existing = await (_database.select(_database.routineBlocks)
+            ..where((t) => t.profileId.equals(profileId)))
+          .get();
+      final incomingIds = {for (final b in blocks) b.id};
+      for (final old in existing) {
+        if (!incomingIds.contains(old.id)) {
+          await _database.recordTombstone(
+            SyncEntityTypes.routineBlocks,
+            old.id,
+            nowUtc,
+          );
+        }
+      }
       await (_database.delete(_database.routineBlocks)
             ..where((t) => t.profileId.equals(profileId)))
           .go();
       for (final block in blocks) {
+        await _database.clearTombstone(SyncEntityTypes.routineBlocks, block.id);
         await _database.into(_database.routineBlocks).insert(
-          _blockCompanion(profileId, block),
+          _blockCompanion(profileId, block, nowUtc),
           mode: InsertMode.insertOrReplace,
         );
       }
     });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> upsertTodo(
@@ -198,35 +300,53 @@ class MyDayRepository {
     required int sortOrder,
     DateTime? createdAt,
   }) async {
-    final existing = await (_database.select(_database.todos)
-          ..where((t) => t.id.equals(item.id)))
-        .getSingleOrNull();
-    await _database.into(_database.todos).insertOnConflictUpdate(
-      db.TodosCompanion.insert(
-        id: item.id,
-        title: item.title,
-        isCompleted: Value(item.isCompleted),
-        reminderAt: Value(item.reminder),
-        sortOrder: sortOrder,
-        createdAt: existing?.createdAt ?? createdAt ?? DateTime.now(),
-      ),
-    );
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      await _database.clearTombstone(SyncEntityTypes.todos, item.id);
+      final existing = await (_database.select(_database.todos)
+            ..where((t) => t.id.equals(item.id)))
+          .getSingleOrNull();
+      await _database.into(_database.todos).insertOnConflictUpdate(
+        db.TodosCompanion.insert(
+          id: item.id,
+          title: item.title,
+          isCompleted: Value(item.isCompleted),
+          reminderAt: Value(item.reminder),
+          sortOrder: sortOrder,
+          createdAt: existing?.createdAt ?? createdAt ?? nowUtc,
+          updatedAt: Value(nowUtc),
+        ),
+      );
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> saveTodoOrder(List<TodoItem> todos) async {
+    final nowUtc = _nowUtc();
     await _database.transaction(() async {
       for (int i = 0; i < todos.length; i++) {
         final item = todos[i];
         await (_database.update(_database.todos)
               ..where((t) => t.id.equals(item.id)))
-            .write(db.TodosCompanion(sortOrder: Value(i)));
+            .write(
+              db.TodosCompanion(
+                sortOrder: Value(i),
+                updatedAt: Value(nowUtc),
+              ),
+            );
       }
     });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> deleteTodo(String id) async {
-    await (_database.delete(_database.todos)..where((t) => t.id.equals(id)))
-        .go();
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      await _database.recordTombstone(SyncEntityTypes.todos, id, nowUtc);
+      await (_database.delete(_database.todos)..where((t) => t.id.equals(id)))
+          .go();
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> clearPrefs() async {
@@ -234,12 +354,14 @@ class MyDayRepository {
       _prefs.remove(_kActiveProfileId),
       _prefs.remove(_kIsPaused),
       _prefs.remove(_kLastResetDate),
+      _prefs.remove(_kMyDayPrefsUpdatedAt),
     ]);
   }
 
   db.RoutineBlocksCompanion _blockCompanion(
     String profileId,
     RoutineBlock block,
+    DateTime updatedAtUtc,
   ) {
     return db.RoutineBlocksCompanion.insert(
       id: block.id,
@@ -250,6 +372,7 @@ class MyDayRepository {
       durationMinutes: block.durationMinutes,
       isCompleted: Value(block.isCompleted),
       isUpNext: Value(block.isUpNext),
+      updatedAt: Value(updatedAtUtc),
     );
   }
 }

@@ -1,24 +1,36 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/homebase_dependencies.dart';
 import 'domain/models/app_destination.dart';
 import 'ui/core/motion/app_motion.dart';
+import 'ui/core/platform/macos_menu_bar_bridge.dart';
 import 'ui/core/theme/app_themes.dart';
+import 'ui/core/widgets/compact_view_scope.dart';
 import 'ui/core/widgets/homebase_logo.dart';
 import 'ui/features/expenses/view_models/expense_view_model.dart';
 import 'ui/features/myday/view_models/myday_view_model.dart';
 import 'ui/features/pomodoro/view_models/pomodoro_view_model.dart';
 import 'ui/features/settings/view_models/settings_view_model.dart';
 import 'ui/features/shell/views/homebase_shell.dart';
+import 'ui/features/sync/google_drive_sync_controller.dart';
 import 'ui/features/workouts/view_models/workout_view_model.dart';
 
 class HomeBaseApp extends StatefulWidget {
-  const HomeBaseApp({super.key, this.dependencies, this.viewModels});
+  const HomeBaseApp({
+    super.key,
+    this.dependencies,
+    this.viewModels,
+    this.isCompactMenuBarView = false,
+    this.onOpenFullApp,
+  });
 
   final HomeBaseDependencies? dependencies;
   final HomeBaseViewModels? viewModels;
+  final bool isCompactMenuBarView;
+  final VoidCallback? onOpenFullApp;
 
   @override
   State<HomeBaseApp> createState() => _HomeBaseAppState();
@@ -26,12 +38,15 @@ class HomeBaseApp extends StatefulWidget {
 
 class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final ValueNotifier<bool> _isDesktopSidebarOpen = ValueNotifier<bool>(true);
   late final SettingsViewModel _settingsViewModel;
   late final MyDayViewModel _myDayViewModel;
   late final PomodoroViewModel _pomodoroViewModel;
   late final ExpenseViewModel _expenseViewModel;
   late final WorkoutViewModel _workoutViewModel;
+  GoogleDriveSyncController? _syncController;
   late final bool _ownsViewModels;
+  late final bool _ownsSyncController;
 
   @override
   void initState() {
@@ -42,15 +57,18 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
     final deps = widget.dependencies;
     if (prehydrated != null) {
       _ownsViewModels = false;
+      _ownsSyncController = false;
       _settingsViewModel = prehydrated.settings;
       _myDayViewModel = prehydrated.myDay;
       _pomodoroViewModel = prehydrated.pomodoro;
       _expenseViewModel = prehydrated.expense;
       _workoutViewModel = prehydrated.workout;
+      _syncController = prehydrated.syncController;
     } else {
       _ownsViewModels = true;
       _settingsViewModel = SettingsViewModel(
         repository: deps?.settingsRepository,
+        changeTracker: deps?.changeTracker,
       );
       _myDayViewModel = MyDayViewModel(
         repository: deps?.myDayRepository,
@@ -71,15 +89,51 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
         chimeSoundUriProvider: () => _settingsViewModel.settings.chimeSoundUri,
       );
       if (deps != null) {
+        _ownsSyncController = true;
+        _syncController = GoogleDriveSyncController(
+          authService: deps.googleDriveAuthService,
+          remoteStore: deps.googleDriveRemoteStore,
+          backupService: deps.backupService,
+          changeTracker: deps.changeTracker,
+          prefs: deps.prefs,
+          onBeforeSync: () => Future.wait([
+            _settingsViewModel.flush(),
+            _myDayViewModel.flush(),
+            _pomodoroViewModel.flush(),
+            _expenseViewModel.flush(),
+            _workoutViewModel.flush(),
+          ]),
+          onRemoteApplied: () async {
+            await _settingsViewModel.reload();
+            await Future.wait([
+              _myDayViewModel.reload(
+                defaultProfileName:
+                    _settingsViewModel.settings.defaultRoutineProfile,
+              ),
+              _pomodoroViewModel.reload(
+                initialAutoDnd: _settingsViewModel.settings.autoDnd,
+              ),
+              _expenseViewModel.reload(),
+              _workoutViewModel.reload(),
+            ]);
+          },
+        );
         unawaited(_hydrateFromDependencies());
+      } else {
+        _ownsSyncController = false;
       }
     }
 
-    deps?.notificationService.setOnNotificationTap(
-      _handleNotificationDestination,
-    );
-    if (deps != null) {
-      unawaited(_initPlatformIntegrations());
+    if (!widget.isCompactMenuBarView) {
+      deps?.notificationService.setOnNotificationTap(
+        _handleNotificationDestination,
+      );
+      if (deps != null) {
+        unawaited(_initPlatformIntegrations());
+      }
+      if (prehydrated != null) {
+        unawaited(_syncController?.init());
+      }
     }
   }
 
@@ -96,6 +150,7 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
       _workoutViewModel.init(),
     ]);
     await _syncCalendarEvents();
+    await _syncController?.init();
   }
 
   Future<void> _initPlatformIntegrations() async {
@@ -126,11 +181,7 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
     final navigator = _navigatorKey.currentState;
     if (navigator == null) return;
     navigator.popUntil((route) => route.isFirst);
-    navigator.push(
-      MaterialPageRoute<void>(
-        builder: (_) => _buildDestinationRoute(target),
-      ),
-    );
+    navigator.push(_buildDestinationPageRoute(target));
   }
 
   @override
@@ -142,13 +193,22 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
       unawaited(_syncCalendarEvents());
       _pomodoroViewModel.syncFromClock();
       _workoutViewModel.syncFromClock();
+      if (!widget.isCompactMenuBarView) {
+        unawaited(_syncController?.onAppResumed());
+      }
     }
   }
 
   @override
   void dispose() {
-    widget.dependencies?.notificationService.setOnNotificationTap(null);
+    if (!widget.isCompactMenuBarView) {
+      widget.dependencies?.notificationService.setOnNotificationTap(null);
+    }
     WidgetsBinding.instance.removeObserver(this);
+    _isDesktopSidebarOpen.dispose();
+    if (_ownsSyncController) {
+      _syncController?.dispose();
+    }
     if (_ownsViewModels) {
       _settingsViewModel.dispose();
       _myDayViewModel.dispose();
@@ -170,9 +230,33 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
       pomodoroViewModel: _pomodoroViewModel,
       expenseViewModel: _expenseViewModel,
       workoutViewModel: _workoutViewModel,
+      syncController: _syncController,
       dependencies: widget.dependencies,
       entranceEpoch: entranceEpoch,
+      sidebarOpenListenable: _isDesktopSidebarOpen,
+      onToggleSidebar: () {
+        _isDesktopSidebarOpen.value = !_isDesktopSidebarOpen.value;
+      },
       onNavigate: _navigateTo,
+    );
+  }
+
+  PageRoute<void> _buildDestinationPageRoute(AppDestination target) {
+    final width =
+        MediaQuery.maybeSizeOf(_navigatorKey.currentContext ?? context)?.width ??
+        0;
+    final isWideDesktop =
+        !widget.isCompactMenuBarView &&
+        width >= HomeBasePageScaffold.desktopSidebarBreakpoint;
+    if (isWideDesktop) {
+      return PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => _buildDestinationRoute(target),
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+      );
+    }
+    return MaterialPageRoute<void>(
+      builder: (_) => _buildDestinationRoute(target),
     );
   }
 
@@ -186,14 +270,18 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
       return;
     }
 
-    final route = MaterialPageRoute<void>(
-      builder: (_) => _buildDestinationRoute(target),
-    );
+    final route = _buildDestinationPageRoute(target);
     if (from == AppDestination.homepage) {
       navigator.push(route);
     } else {
       navigator.pushReplacement(route);
     }
+  }
+
+  void _handleCompactEscape() {
+    if (!widget.isCompactMenuBarView) return;
+    if (_navigatorKey.currentState?.canPop() ?? false) return;
+    unawaited(MacOsShellBridge.closePopover());
   }
 
   @override
@@ -202,7 +290,11 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
       listenable: _settingsViewModel,
       builder: (context, _) {
         final preset = _settingsViewModel.activeThemePreset;
-        return MaterialApp(
+        final rootHome = _buildDestinationRoute(
+          AppDestination.homepage,
+          entranceEpoch: 1,
+        );
+        Widget app = MaterialApp(
           title: 'HomeBase',
           navigatorKey: _navigatorKey,
           debugShowCheckedModeBanner: false,
@@ -211,13 +303,25 @@ class _HomeBaseAppState extends State<HomeBaseApp> with WidgetsBindingObserver {
           themeMode: _settingsViewModel.settings.themeMode,
           themeAnimationDuration: AppMotion.themeChange,
           themeAnimationCurve: AppMotion.emphasizedDecelerate,
-          home: _AppLaunchReveal(
-            child: _buildDestinationRoute(
-              AppDestination.homepage,
-              entranceEpoch: 1,
-            ),
-          ),
+          home: widget.isCompactMenuBarView
+              ? rootHome
+              : _AppLaunchReveal(child: rootHome),
         );
+        app = CompactViewScope(
+          isCompact: widget.isCompactMenuBarView,
+          onOpenFullApp: widget.onOpenFullApp,
+          child: app,
+        );
+        if (widget.isCompactMenuBarView) {
+          app = CallbackShortcuts(
+            bindings: <ShortcutActivator, VoidCallback>{
+              const SingleActivator(LogicalKeyboardKey.escape):
+                  _handleCompactEscape,
+            },
+            child: app,
+          );
+        }
+        return app;
       },
     );
   }

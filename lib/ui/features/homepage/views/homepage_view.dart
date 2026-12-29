@@ -10,11 +10,13 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/animated_primitives.dart';
 import '../../../core/widgets/homebase_app_bar.dart';
 import '../../../core/widgets/homebase_card.dart';
+import '../../../core/widgets/homebase_refreshable.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../expenses/view_models/expense_view_model.dart';
 import '../../myday/view_models/myday_view_model.dart';
 import '../../pomodoro/view_models/pomodoro_view_model.dart';
 import '../../settings/view_models/settings_view_model.dart';
+import '../../sync/google_drive_sync_controller.dart';
 import '../../workouts/view_models/workout_view_model.dart';
 
 class HomepageView extends StatefulWidget {
@@ -26,6 +28,7 @@ class HomepageView extends StatefulWidget {
     required this.workoutViewModel,
     required this.settingsViewModel,
     required this.onNavigate,
+    this.syncController,
     this.entranceEpoch = 0,
   });
 
@@ -34,6 +37,7 @@ class HomepageView extends StatefulWidget {
   final ExpenseViewModel expenseViewModel;
   final WorkoutViewModel workoutViewModel;
   final SettingsViewModel settingsViewModel;
+  final GoogleDriveSyncController? syncController;
   final ValueChanged<AppDestination> onNavigate;
   final int entranceEpoch;
 
@@ -91,11 +95,19 @@ class _HomepageViewState extends State<HomepageView> {
               final primaryBudget = expense.primaryBudget;
               final todayWorkout = workout.todayWorkout;
 
-              return SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppTokens.pageMargin,
-                  vertical: 20,
+              return HomeBaseRefreshable(
+                syncController: widget.syncController,
+                onRefreshExtras: () => myDay.syncCalendarEvents(
+                  connected: settings.calendarSyncConnected,
+                  selectedCalendarIds: settings.selectedCalendarIds,
+                  use24HourClock: settings.use24HourClock,
                 ),
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTokens.pageMargin,
+                    vertical: 20,
+                  ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -600,6 +612,7 @@ class _HomepageViewState extends State<HomepageView> {
                       ),
                     ),
                   ],
+                ),
                 ),
               );
             },

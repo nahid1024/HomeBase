@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/homebase_dependencies.dart';
 import '../../../../domain/models/app_destination.dart';
 import '../../../core/theme/app_themes.dart';
+import '../../../core/widgets/compact_view_scope.dart';
+import '../../../core/widgets/desktop_sidebar_scope.dart';
 import '../../../core/widgets/homebase_drawer.dart';
 import '../../expenses/view_models/expense_view_model.dart';
 import '../../expenses/views/expense_tracker_view.dart';
@@ -14,6 +17,7 @@ import '../../pomodoro/view_models/pomodoro_view_model.dart';
 import '../../pomodoro/views/pomodoro_view.dart';
 import '../../settings/view_models/settings_view_model.dart';
 import '../../settings/views/settings_view.dart';
+import '../../sync/google_drive_sync_controller.dart';
 import '../../workouts/view_models/workout_view_model.dart';
 import '../../workouts/views/workout_tracker_view.dart';
 
@@ -28,9 +32,14 @@ class HomeBasePageScaffold extends StatelessWidget {
     required this.expenseViewModel,
     required this.workoutViewModel,
     required this.onNavigate,
+    this.syncController,
     this.dependencies,
     this.entranceEpoch = 0,
+    this.sidebarOpenListenable,
+    this.onToggleSidebar,
   });
+
+  static const double desktopSidebarBreakpoint = 720.0;
 
   final AppDestination destination;
   final SettingsViewModel settingsViewModel;
@@ -38,10 +47,13 @@ class HomeBasePageScaffold extends StatelessWidget {
   final PomodoroViewModel pomodoroViewModel;
   final ExpenseViewModel expenseViewModel;
   final WorkoutViewModel workoutViewModel;
+  final GoogleDriveSyncController? syncController;
   final HomeBaseDependencies? dependencies;
   final int entranceEpoch;
   final void Function(AppDestination target, {required AppDestination from})
   onNavigate;
+  final ValueListenable<bool>? sidebarOpenListenable;
+  final VoidCallback? onToggleSidebar;
 
   Future<void> _resetAll() async {
     await Future.wait([
@@ -51,6 +63,7 @@ class HomeBasePageScaffold extends StatelessWidget {
       expenseViewModel.flush(),
       workoutViewModel.flush(),
     ]);
+    await syncController?.disconnect();
     await dependencies?.resetAll();
     await settingsViewModel.resetSettings();
     await Future.wait([
@@ -115,12 +128,14 @@ class HomeBasePageScaffold extends StatelessWidget {
         expenseViewModel: expenseViewModel,
         workoutViewModel: workoutViewModel,
         settingsViewModel: settingsViewModel,
+        syncController: syncController,
         onNavigate: (target) => onNavigate(target, from: destination),
         entranceEpoch: entranceEpoch,
       ),
       AppDestination.myDay => MyDayView(
         viewModel: myDayViewModel,
         settingsViewModel: settingsViewModel,
+        syncController: syncController,
         notificationService: dependencies?.notificationService,
       ),
       AppDestination.pomodoro => PomodoroView(
@@ -132,12 +147,17 @@ class HomeBasePageScaffold extends StatelessWidget {
       AppDestination.expenses => ExpenseTrackerView(
         viewModel: expenseViewModel,
         settingsViewModel: settingsViewModel,
+        syncController: syncController,
       ),
-      AppDestination.workouts => WorkoutTrackerView(viewModel: workoutViewModel),
+      AppDestination.workouts => WorkoutTrackerView(
+        viewModel: workoutViewModel,
+        syncController: syncController,
+      ),
       AppDestination.settings => SettingsView(
         viewModel: settingsViewModel,
         myDayViewModel: myDayViewModel,
         pomodoroViewModel: pomodoroViewModel,
+        syncController: syncController,
         notificationService: dependencies?.notificationService,
         dndService: dependencies?.dndService,
         calendarService: dependencies?.calendarService,
@@ -153,24 +173,23 @@ class HomeBasePageScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+    final isCompact = CompactViewScope.maybeOf(context)?.isCompact ?? false;
+    final isWideDesktop =
+        !isCompact && MediaQuery.sizeOf(context).width >= desktopSidebarBreakpoint;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: iconBrightness,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: iconBrightness,
-        systemNavigationBarDividerColor: Colors.transparent,
-        systemNavigationBarContrastEnforced: false,
-      ),
-      child: Scaffold(
+    Widget buildShell(bool isSidebarOpen) {
+      final showDockedSidebar = isWideDesktop && isSidebarOpen;
+      final scaffold = Scaffold(
         backgroundColor: context.colors.surface,
         drawerScrimColor: Colors.black.withValues(alpha: isDark ? 0.56 : 0.28),
-        drawer: HomeBaseDrawer(
-          currentDestination: destination,
-          onSelectDestination: (target) =>
-              onNavigate(target, from: destination),
-        ),
+        drawer: isWideDesktop
+            ? null
+            : HomeBaseDrawer(
+                currentDestination: destination,
+                syncController: syncController,
+                onSelectDestination: (target) =>
+                    onNavigate(target, from: destination),
+              ),
         body: SafeArea(
           top: false,
           child: KeyedSubtree(
@@ -178,7 +197,48 @@ class HomeBasePageScaffold extends StatelessWidget {
             child: _buildBody(),
           ),
         ),
-      ),
+      );
+
+      return DesktopSidebarScope(
+        isWideDesktop: isWideDesktop,
+        isDockedOpen: showDockedSidebar,
+        onToggleSidebar: onToggleSidebar,
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: iconBrightness,
+            systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarIconBrightness: iconBrightness,
+            systemNavigationBarDividerColor: Colors.transparent,
+            systemNavigationBarContrastEnforced: false,
+          ),
+          child: isWideDesktop
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (showDockedSidebar)
+                      HomeBaseSidebar(
+                        currentDestination: destination,
+                        syncController: syncController,
+                        onSelectDestination: (target) =>
+                            onNavigate(target, from: destination),
+                        onCollapse: onToggleSidebar,
+                      ),
+                    Expanded(child: scaffold),
+                  ],
+                )
+              : scaffold,
+        ),
+      );
+    }
+
+    final listenable = sidebarOpenListenable;
+    if (listenable == null) {
+      return buildShell(true);
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: listenable,
+      builder: (_, isSidebarOpen, _) => buildShell(isSidebarOpen),
     );
   }
 }

@@ -40,13 +40,27 @@ class PomodoroViewModel extends ChangeNotifier {
   }
 
   Future<void> reload({bool? initialAutoDnd}) async {
-    _stopTicker();
     final repo = _repository;
     if (repo == null) return;
 
+    final wasRunning = _state.isRunning;
     final loaded = repo.loadState(fallbackDnd: initialAutoDnd);
     _sessionsCompletedToday = await repo.countFocusSessionsToday(_now());
 
+    // Never disrupt an actively ticking timer during background sync reloads.
+    if (wasRunning) {
+      _state = _state.copyWith(
+        focusMinutes: loaded.focusMinutes,
+        shortBreakMinutes: loaded.shortBreakMinutes,
+        longBreakMinutes: loaded.longBreakMinutes,
+        totalSessions: loaded.totalSessions,
+        chimeEnabled: loaded.chimeEnabled,
+      );
+      notifyListeners();
+      return;
+    }
+
+    _stopTicker();
     if (loaded.isRunning && loaded.targetEndTime != null) {
       final remaining = loaded.targetEndTime!.difference(_now()).inSeconds;
       if (remaining <= 0) {

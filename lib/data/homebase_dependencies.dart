@@ -1,11 +1,13 @@
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ui/features/expenses/view_models/expense_view_model.dart';
 import '../ui/features/myday/view_models/myday_view_model.dart';
 import '../ui/features/pomodoro/view_models/pomodoro_view_model.dart';
 import '../ui/features/settings/view_models/settings_view_model.dart';
+import '../ui/features/sync/google_drive_sync_controller.dart';
 import '../ui/features/workouts/view_models/workout_view_model.dart';
 import 'database/app_database.dart';
 import 'repositories/expense_repository.dart';
@@ -14,7 +16,10 @@ import 'repositories/pomodoro_repository.dart';
 import 'repositories/settings_repository.dart';
 import 'repositories/workout_repository.dart';
 import 'services/backup_service.dart';
+import 'services/google_drive_auth_service.dart';
+import 'services/google_drive_remote_store.dart';
 import 'services/platform_services.dart';
+import 'services/sync_change_tracker.dart';
 
 class HomeBaseViewModels {
   const HomeBaseViewModels({
@@ -23,6 +28,7 @@ class HomeBaseViewModels {
     required this.pomodoro,
     required this.expense,
     required this.workout,
+    this.syncController,
   });
 
   final SettingsViewModel settings;
@@ -30,6 +36,7 @@ class HomeBaseViewModels {
   final PomodoroViewModel pomodoro;
   final ExpenseViewModel expense;
   final WorkoutViewModel workout;
+  final GoogleDriveSyncController? syncController;
 
   Future<void> reloadAll() async {
     await settings.reload();
@@ -54,6 +61,7 @@ class HomeBaseViewModels {
   }
 
   void dispose() {
+    syncController?.dispose();
     settings.dispose();
     myDay.dispose();
     pomodoro.dispose();
@@ -66,12 +74,15 @@ class HomeBaseDependencies {
   HomeBaseDependencies._({
     required this.database,
     required this.prefs,
+    required this.changeTracker,
     required this.settingsRepository,
     required this.myDayRepository,
     required this.pomodoroRepository,
     required this.expenseRepository,
     required this.workoutRepository,
     required this.backupService,
+    required this.googleDriveAuthService,
+    required this.googleDriveRemoteStore,
     required this.notificationService,
     required this.dndService,
     required this.chimeService,
@@ -80,12 +91,15 @@ class HomeBaseDependencies {
 
   final AppDatabase database;
   final SharedPreferences prefs;
+  final SyncChangeTracker changeTracker;
   final SettingsRepository settingsRepository;
   final MyDayRepository myDayRepository;
   final PomodoroRepository pomodoroRepository;
   final ExpenseRepository expenseRepository;
   final WorkoutRepository workoutRepository;
   final BackupService backupService;
+  final GoogleDriveAuthService googleDriveAuthService;
+  final GoogleDriveRemoteStore googleDriveRemoteStore;
   final NotificationService notificationService;
   final DndService dndService;
   final ChimeService chimeService;
@@ -94,6 +108,8 @@ class HomeBaseDependencies {
   static Future<HomeBaseDependencies> initialize({
     QueryExecutor? executor,
     SharedPreferences? prefsOverride,
+    GoogleDriveAuthService? googleDriveAuthService,
+    GoogleDriveRemoteStore? googleDriveRemoteStore,
     NotificationService? notificationService,
     DndService? dndService,
     ChimeService? chimeService,
@@ -103,27 +119,52 @@ class HomeBaseDependencies {
     final db = AppDatabase(executor);
     await db.ensureMinimalDefaults();
 
+    final changeTracker = SyncChangeTracker();
     final settingsRepo = SettingsRepository(prefs);
-    final myDayRepo = MyDayRepository(db, prefs);
-    final pomodoroRepo = PomodoroRepository(db, prefs);
-    final expenseRepo = ExpenseRepository(db);
-    final workoutRepo = WorkoutRepository(db);
+    final myDayRepo = MyDayRepository(
+      db,
+      prefs,
+      changeTracker: changeTracker,
+    );
+    final pomodoroRepo = PomodoroRepository(
+      db,
+      prefs,
+      changeTracker: changeTracker,
+    );
+    final expenseRepo = ExpenseRepository(
+      db,
+      changeTracker: changeTracker,
+    );
+    final workoutRepo = WorkoutRepository(
+      db,
+      changeTracker: changeTracker,
+    );
     final backupService = BackupService(
       database: db,
       prefs: prefs,
       settingsRepository: settingsRepo,
       pomodoroRepository: pomodoroRepo,
+      myDayRepository: myDayRepo,
+      changeTracker: changeTracker,
     );
 
     return HomeBaseDependencies._(
       database: db,
       prefs: prefs,
+      changeTracker: changeTracker,
       settingsRepository: settingsRepo,
       myDayRepository: myDayRepo,
       pomodoroRepository: pomodoroRepo,
       expenseRepository: expenseRepo,
       workoutRepository: workoutRepo,
       backupService: backupService,
+      googleDriveAuthService:
+          googleDriveAuthService ??
+          (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS
+              ? MacOsOAuthDriveAuthService(prefs: prefs)
+              : GoogleSignInDriveAuthService()),
+      googleDriveRemoteStore:
+          googleDriveRemoteStore ?? HttpGoogleDriveRemoteStore(),
       notificationService: notificationService ?? PlatformNotificationService(),
       dndService: dndService ?? const PlatformDndService(),
       chimeService: chimeService ?? const PlatformChimeService(),
@@ -133,6 +174,8 @@ class HomeBaseDependencies {
 
   static Future<HomeBaseDependencies> inMemory({
     SharedPreferences? prefsOverride,
+    GoogleDriveAuthService? googleDriveAuthService,
+    GoogleDriveRemoteStore? googleDriveRemoteStore,
     NotificationService? notificationService,
     DndService? dndService,
     ChimeService? chimeService,
@@ -141,6 +184,10 @@ class HomeBaseDependencies {
     return initialize(
       executor: NativeDatabase.memory(),
       prefsOverride: prefsOverride,
+      googleDriveAuthService:
+          googleDriveAuthService ?? const NoopGoogleDriveAuthService(),
+      googleDriveRemoteStore:
+          googleDriveRemoteStore ?? InMemoryGoogleDriveRemoteStore(),
       notificationService: notificationService ?? NoopNotificationService(),
       dndService: dndService ?? const NoopDndService(),
       chimeService: chimeService ?? const NoopChimeService(),
@@ -151,7 +198,11 @@ class HomeBaseDependencies {
   Future<HomeBaseViewModels> createHydratedViewModels({
     DateTime Function()? nowProvider,
   }) async {
-    final settingsVm = SettingsViewModel(repository: settingsRepository);
+    final settingsVm = SettingsViewModel(
+      repository: settingsRepository,
+      changeTracker: changeTracker,
+      nowProvider: nowProvider,
+    );
     await settingsVm.init();
 
     final myDayVm = MyDayViewModel(
@@ -188,12 +239,40 @@ class HomeBaseDependencies {
       workoutVm.init(),
     ]);
 
+    final syncController = GoogleDriveSyncController(
+      authService: googleDriveAuthService,
+      remoteStore: googleDriveRemoteStore,
+      backupService: backupService,
+      changeTracker: changeTracker,
+      prefs: prefs,
+      nowProvider: nowProvider,
+      onBeforeSync: () => Future.wait([
+        settingsVm.flush(),
+        myDayVm.flush(),
+        pomodoroVm.flush(),
+        expenseVm.flush(),
+        workoutVm.flush(),
+      ]),
+      onRemoteApplied: () async {
+        await settingsVm.reload();
+        await Future.wait([
+          myDayVm.reload(
+            defaultProfileName: settingsVm.settings.defaultRoutineProfile,
+          ),
+          pomodoroVm.reload(initialAutoDnd: settingsVm.settings.autoDnd),
+          expenseVm.reload(),
+          workoutVm.reload(),
+        ]);
+      },
+    );
+
     return HomeBaseViewModels(
       settings: settingsVm,
       myDay: myDayVm,
       pomodoro: pomodoroVm,
       expense: expenseVm,
       workout: workoutVm,
+      syncController: syncController,
     );
   }
 

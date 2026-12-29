@@ -4,6 +4,8 @@ import 'package:drift/drift.dart';
 
 import '../../domain/models/expense_models.dart';
 import '../database/app_database.dart' as db;
+import '../services/sync_change_tracker.dart';
+import '../services/sync_merge_engine.dart';
 
 class ExpenseSnapshot {
   const ExpenseSnapshot({
@@ -22,9 +24,17 @@ class ExpenseSnapshot {
 }
 
 class ExpenseRepository {
-  ExpenseRepository(this._database);
+  ExpenseRepository(
+    this._database, {
+    this._changeTracker,
+    DateTime Function()? nowProvider,
+  }) : _nowProvider = nowProvider ?? DateTime.now;
 
   final db.AppDatabase _database;
+  final SyncChangeTracker? _changeTracker;
+  final DateTime Function() _nowProvider;
+
+  DateTime _nowUtc() => _nowProvider().toUtc();
 
   static List<String> normalizeCategories(Iterable<String> categories) {
     final seen = <String>{};
@@ -114,7 +124,7 @@ class ExpenseRepository {
 
   Future<ExpenseSnapshot> loadSnapshot({DateTime? now}) async {
     await _database.ensureMinimalDefaults();
-    final current = now ?? DateTime.now();
+    final current = now ?? _nowProvider();
 
     final accountRows = await (_database.select(_database.accounts)
           ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
@@ -197,15 +207,21 @@ class ExpenseRepository {
   }
 
   Future<void> addAccount(Account account, int sortOrder) async {
-    await _database.into(_database.accounts).insert(
-      db.AccountsCompanion.insert(
-        id: account.id,
-        name: account.name,
-        balance: account.balance,
-        sortOrder: sortOrder,
-      ),
-      mode: InsertMode.insertOrReplace,
-    );
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      await _database.clearTombstone(SyncEntityTypes.accounts, account.id);
+      await _database.into(_database.accounts).insert(
+        db.AccountsCompanion.insert(
+          id: account.id,
+          name: account.name,
+          balance: account.balance,
+          sortOrder: sortOrder,
+          updatedAt: Value(nowUtc),
+        ),
+        mode: InsertMode.insertOrReplace,
+      );
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> updateAccount({
@@ -214,6 +230,7 @@ class ExpenseRepository {
     required double balance,
     required String oldName,
   }) async {
+    final nowUtc = _nowUtc();
     await _database.transaction(() async {
       await (_database.update(_database.accounts)
             ..where((t) => t.id.equals(accountId)))
@@ -221,26 +238,52 @@ class ExpenseRepository {
             db.AccountsCompanion(
               name: Value(name),
               balance: Value(balance),
+              updatedAt: Value(nowUtc),
             ),
           );
 
       if (oldName != name) {
         await (_database.update(_database.expenseTransactions)
               ..where((t) => t.accountId.equals(accountId)))
-            .write(db.ExpenseTransactionsCompanion(accountName: Value(name)));
+            .write(
+              db.ExpenseTransactionsCompanion(
+                accountName: Value(name),
+                updatedAt: Value(nowUtc),
+              ),
+            );
         await (_database.update(_database.expenseTransactions)
               ..where((t) => t.toAccountId.equals(accountId)))
             .write(
-              db.ExpenseTransactionsCompanion(toAccountName: Value(name)),
+              db.ExpenseTransactionsCompanion(
+                toAccountName: Value(name),
+                updatedAt: Value(nowUtc),
+              ),
             );
       }
     });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> deleteAccount(String accountId) async {
-    await (_database.delete(_database.accounts)
-          ..where((t) => t.id.equals(accountId)))
-        .go();
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      await _database.recordTombstone(
+        SyncEntityTypes.accounts,
+        accountId,
+        nowUtc,
+      );
+      await (_database.update(_database.expenseTransactions)
+            ..where(
+              (t) =>
+                  t.accountId.equals(accountId) |
+                  t.toAccountId.equals(accountId),
+            ))
+          .write(db.ExpenseTransactionsCompanion(updatedAt: Value(nowUtc)));
+      await (_database.delete(_database.accounts)
+            ..where((t) => t.id.equals(accountId)))
+          .go();
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<String?> transferFunds({
@@ -254,7 +297,8 @@ class ExpenseRepository {
       return 'Select a destination account.';
     }
 
-    return _database.transaction(() async {
+    final nowUtc = _nowUtc();
+    final err = await _database.transaction(() async {
       final src = await (_database.select(_database.accounts)
             ..where((t) => t.id.equals(fromAccountId)))
           .getSingleOrNull();
@@ -270,24 +314,44 @@ class ExpenseRepository {
 
       await (_database.update(_database.accounts)
             ..where((t) => t.id.equals(src.id)))
-          .write(db.AccountsCompanion(balance: Value(src.balance - amount)));
+          .write(
+            db.AccountsCompanion(
+              balance: Value(src.balance - amount),
+              updatedAt: Value(nowUtc),
+            ),
+          );
       await (_database.update(_database.accounts)
             ..where((t) => t.id.equals(dest.id)))
-          .write(db.AccountsCompanion(balance: Value(dest.balance + amount)));
+          .write(
+            db.AccountsCompanion(
+              balance: Value(dest.balance + amount),
+              updatedAt: Value(nowUtc),
+            ),
+          );
 
+      await _database.clearTombstone(
+        SyncEntityTypes.expenseTransactions,
+        transaction.id,
+      );
       await _database.into(_database.expenseTransactions).insert(
-        _txCompanion(transaction),
+        _txCompanion(transaction, nowUtc),
         mode: InsertMode.insertOrReplace,
       );
       return null;
     });
+    if (err == null) {
+      _changeTracker?.markDirty(at: nowUtc);
+    }
+    return err;
   }
 
   Future<void> addBudget(Budget budget, int sortOrder) async {
+    final nowUtc = _nowUtc();
     await _database.transaction(() async {
       for (final cat in budget.categories) {
-        await _ensureCategoryInDb(isIncome: false, category: cat);
+        await _ensureCategoryInDb(isIncome: false, category: cat, nowUtc: nowUtc);
       }
+      await _database.clearTombstone(SyncEntityTypes.budgets, budget.id);
       await _database.into(_database.budgets).insert(
         db.BudgetsCompanion.insert(
           id: budget.id,
@@ -295,16 +359,19 @@ class ExpenseRepository {
           limitAmount: budget.limit,
           categoryFilter: Value(encodeCategoryFilter(budget.categories)),
           sortOrder: sortOrder,
+          updatedAt: Value(nowUtc),
         ),
         mode: InsertMode.insertOrReplace,
       );
     });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> updateBudget(Budget budget) async {
+    final nowUtc = _nowUtc();
     await _database.transaction(() async {
       for (final cat in budget.categories) {
-        await _ensureCategoryInDb(isIncome: false, category: cat);
+        await _ensureCategoryInDb(isIncome: false, category: cat, nowUtc: nowUtc);
       }
       await (_database.update(_database.budgets)
             ..where((t) => t.id.equals(budget.id)))
@@ -313,22 +380,35 @@ class ExpenseRepository {
               name: Value(budget.name),
               limitAmount: Value(budget.limit),
               categoryFilter: Value(encodeCategoryFilter(budget.categories)),
+              updatedAt: Value(nowUtc),
             ),
           );
     });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> deleteBudget(String budgetId) async {
-    await (_database.delete(_database.budgets)
-          ..where((t) => t.id.equals(budgetId)))
-        .go();
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      await _database.recordTombstone(
+        SyncEntityTypes.budgets,
+        budgetId,
+        nowUtc,
+      );
+      await (_database.delete(_database.budgets)
+            ..where((t) => t.id.equals(budgetId)))
+          .go();
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> addTransaction(ExpenseTransaction tx) async {
+    final nowUtc = _nowUtc();
     await _database.transaction(() async {
       await _ensureCategoryInDb(
         isIncome: tx.type == TransactionType.income,
         category: tx.category,
+        nowUtc: nowUtc,
       );
 
       final account = await _findAccount(tx.accountId, tx.accountName);
@@ -336,8 +416,12 @@ class ExpenseRepository {
           ? tx.copyWith(accountId: account.id, accountName: account.name)
           : tx;
 
+      await _database.clearTombstone(
+        SyncEntityTypes.expenseTransactions,
+        normalizedTx.id,
+      );
       await _database.into(_database.expenseTransactions).insert(
-        _txCompanion(normalizedTx),
+        _txCompanion(normalizedTx, nowUtc),
         mode: InsertMode.insertOrReplace,
       );
 
@@ -347,24 +431,33 @@ class ExpenseRepository {
             : -tx.amount;
         await (_database.update(_database.accounts)
               ..where((t) => t.id.equals(account.id)))
-            .write(db.AccountsCompanion(balance: Value(account.balance + delta)));
+            .write(
+              db.AccountsCompanion(
+                balance: Value(account.balance + delta),
+                updatedAt: Value(nowUtc),
+              ),
+            );
       }
     });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> updateTransaction(ExpenseTransaction nextTx) async {
+    final nowUtc = _nowUtc();
+    var updated = false;
     await _database.transaction(() async {
       final oldRow = await (_database.select(_database.expenseTransactions)
             ..where((t) => t.id.equals(nextTx.id)))
           .getSingleOrNull();
       if (oldRow == null) return;
+      updated = true;
 
       await _ensureCategoryInDb(
         isIncome: nextTx.type == TransactionType.income,
         category: nextTx.category,
+        nowUtc: nowUtc,
       );
 
-      // Reverse old account balance impact only if linked account still exists by ID.
       final oldAccount = await _findAccountById(oldRow.accountId);
       if (oldAccount != null) {
         final oldWasIncome = oldRow.type == TransactionType.income.name;
@@ -372,11 +465,13 @@ class ExpenseRepository {
         await (_database.update(_database.accounts)
               ..where((t) => t.id.equals(oldAccount.id)))
             .write(
-              db.AccountsCompanion(balance: Value(oldAccount.balance + reverseDelta)),
+              db.AccountsCompanion(
+                balance: Value(oldAccount.balance + reverseDelta),
+                updatedAt: Value(nowUtc),
+              ),
             );
       }
 
-      // Apply new account balance impact.
       final targetAccount = await _findAccount(
         nextTx.accountId,
         nextTx.accountName,
@@ -388,7 +483,10 @@ class ExpenseRepository {
         await (_database.update(_database.accounts)
               ..where((t) => t.id.equals(targetAccount.id)))
             .write(
-              db.AccountsCompanion(balance: Value(targetAccount.balance + newDelta)),
+              db.AccountsCompanion(
+                balance: Value(targetAccount.balance + newDelta),
+                updatedAt: Value(nowUtc),
+              ),
             );
       }
 
@@ -401,16 +499,22 @@ class ExpenseRepository {
 
       await (_database.update(_database.expenseTransactions)
             ..where((t) => t.id.equals(nextTx.id)))
-          .write(_txCompanion(normalized));
+          .write(_txCompanion(normalized, nowUtc));
     });
+    if (updated) {
+      _changeTracker?.markDirty(at: nowUtc);
+    }
   }
 
   Future<void> deleteTransaction(String txId) async {
+    final nowUtc = _nowUtc();
+    var deleted = false;
     await _database.transaction(() async {
       final oldRow = await (_database.select(_database.expenseTransactions)
             ..where((t) => t.id.equals(txId)))
           .getSingleOrNull();
       if (oldRow == null) return;
+      deleted = true;
 
       if (oldRow.type == TransactionType.transfer.name) {
         final srcAcc = await _findAccountById(oldRow.accountId);
@@ -418,7 +522,10 @@ class ExpenseRepository {
           await (_database.update(_database.accounts)
                 ..where((t) => t.id.equals(srcAcc.id)))
               .write(
-                db.AccountsCompanion(balance: Value(srcAcc.balance + oldRow.amount)),
+                db.AccountsCompanion(
+                  balance: Value(srcAcc.balance + oldRow.amount),
+                  updatedAt: Value(nowUtc),
+                ),
               );
         }
         final destAcc = await _findAccountById(oldRow.toAccountId);
@@ -428,6 +535,7 @@ class ExpenseRepository {
               .write(
                 db.AccountsCompanion(
                   balance: Value(destAcc.balance - oldRow.amount),
+                  updatedAt: Value(nowUtc),
                 ),
               );
         }
@@ -439,40 +547,77 @@ class ExpenseRepository {
           await (_database.update(_database.accounts)
                 ..where((t) => t.id.equals(acc.id)))
               .write(
-                db.AccountsCompanion(balance: Value(acc.balance + reverseDelta)),
+                db.AccountsCompanion(
+                  balance: Value(acc.balance + reverseDelta),
+                  updatedAt: Value(nowUtc),
+                ),
               );
         }
       }
 
+      await _database.recordTombstone(
+        SyncEntityTypes.expenseTransactions,
+        txId,
+        nowUtc,
+      );
       await (_database.delete(_database.expenseTransactions)
             ..where((t) => t.id.equals(txId)))
           .go();
     });
+    if (deleted) {
+      _changeTracker?.markDirty(at: nowUtc);
+    }
   }
 
   Future<void> addCategory({
     required bool isIncome,
     required String name,
   }) async {
-    await _ensureCategoryInDb(isIncome: isIncome, category: name);
+    final nowUtc = _nowUtc();
+    final added = await _ensureCategoryInDb(
+      isIncome: isIncome,
+      category: name,
+      nowUtc: nowUtc,
+    );
+    if (added) {
+      _changeTracker?.markDirty(at: nowUtc);
+    }
   }
 
   Future<void> deleteCategory({
     required bool isIncome,
     required String name,
   }) async {
-    final rows = await (_database.select(_database.expenseCategories)
-          ..where((t) => t.isIncome.equals(isIncome)))
-        .get();
-    if (rows.length <= 1) return;
-    await (_database.delete(_database.expenseCategories)
-          ..where((t) => t.isIncome.equals(isIncome) & t.name.equals(name)))
-        .go();
+    final nowUtc = _nowUtc();
+    var deleted = false;
+    await _database.transaction(() async {
+      final rows = await (_database.select(_database.expenseCategories)
+            ..where((t) => t.isIncome.equals(isIncome)))
+          .get();
+      if (rows.length <= 1) return;
+      final targets = rows.where((r) => r.name == name).toList();
+      if (targets.isEmpty) return;
+      deleted = true;
+      for (final row in targets) {
+        await _database.recordTombstone(
+          SyncEntityTypes.expenseCategories,
+          row.id,
+          nowUtc,
+        );
+      }
+      await (_database.delete(_database.expenseCategories)
+            ..where((t) => t.isIncome.equals(isIncome) & t.name.equals(name)))
+          .go();
+    });
+    if (deleted) {
+      _changeTracker?.markDirty(at: nowUtc);
+    }
   }
 
-  Future<void> _ensureCategoryInDb({
+  Future<bool> _ensureCategoryInDb({
     required bool isIncome,
     required String category,
+    required DateTime nowUtc,
   }) async {
     final existing = await (_database.select(_database.expenseCategories)
           ..where((t) => t.isIncome.equals(isIncome)))
@@ -480,20 +625,25 @@ class ExpenseRepository {
     final already = existing.any(
       (c) => c.name.toLowerCase() == category.toLowerCase(),
     );
-    if (already) return;
+    if (already) return false;
     final maxSort = existing.fold<int>(
       -1,
       (maxVal, c) => c.sortOrder > maxVal ? c.sortOrder : maxVal,
     );
+    final catId =
+        'cat-${isIncome ? "inc" : "exp"}-${nowUtc.microsecondsSinceEpoch}';
+    await _database.clearTombstone(SyncEntityTypes.expenseCategories, catId);
     await _database.into(_database.expenseCategories).insert(
       db.ExpenseCategoriesCompanion.insert(
-        id: 'cat-${isIncome ? "inc" : "exp"}-${DateTime.now().microsecondsSinceEpoch}',
+        id: catId,
         name: category,
         isIncome: isIncome,
         sortOrder: maxSort + 1,
+        updatedAt: Value(nowUtc),
       ),
       mode: InsertMode.insertOrIgnore,
     );
+    return true;
   }
 
   Future<db.Account?> _findAccountById(String? id) async {
@@ -518,7 +668,10 @@ class ExpenseRepository {
     return null;
   }
 
-  db.ExpenseTransactionsCompanion _txCompanion(ExpenseTransaction tx) {
+  db.ExpenseTransactionsCompanion _txCompanion(
+    ExpenseTransaction tx,
+    DateTime updatedAtUtc,
+  ) {
     return db.ExpenseTransactionsCompanion.insert(
       id: tx.id,
       title: tx.title,
@@ -531,6 +684,7 @@ class ExpenseRepository {
       type: tx.type.name,
       iconKey: tx.iconKey,
       createdAt: tx.createdAt,
+      updatedAt: Value(updatedAtUtc),
     );
   }
 }

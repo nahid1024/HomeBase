@@ -11,7 +11,9 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/animated_primitives.dart';
 import '../../../core/widgets/homebase_app_bar.dart';
 import '../../../core/widgets/homebase_card.dart';
+import '../../../core/widgets/homebase_refreshable.dart';
 import '../../settings/view_models/settings_view_model.dart';
+import '../../sync/google_drive_sync_controller.dart';
 import '../view_models/expense_view_model.dart';
 
 class ExpenseTrackerView extends StatefulWidget {
@@ -19,11 +21,13 @@ class ExpenseTrackerView extends StatefulWidget {
     super.key,
     required this.viewModel,
     required this.settingsViewModel,
+    this.syncController,
     this.entranceEpoch = 0,
   });
 
   final ExpenseViewModel viewModel;
   final SettingsViewModel settingsViewModel;
+  final GoogleDriveSyncController? syncController;
   final int entranceEpoch;
 
   @override
@@ -304,11 +308,14 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
               final vm = widget.viewModel;
               final sym = widget.settingsViewModel.settings.currencySymbol;
 
-              return SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppTokens.pageMargin,
-                  vertical: 20,
-                ),
+              return HomeBaseRefreshable(
+                syncController: widget.syncController,
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTokens.pageMargin,
+                    vertical: 20,
+                  ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -699,6 +706,7 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                       ),
                     ),
                   ],
+                ),
                 ),
               );
             },

@@ -7,6 +7,9 @@ class RoutineProfiles extends Table {
   TextColumn get id => text()();
   TextColumn get name => text()();
   IntColumn get sortOrder => integer()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -23,6 +26,9 @@ class RoutineBlocks extends Table {
   IntColumn get durationMinutes => integer()();
   BoolColumn get isCompleted => boolean().withDefault(const Constant(false))();
   BoolColumn get isUpNext => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -35,6 +41,9 @@ class Todos extends Table {
   DateTimeColumn get reminderAt => dateTime().nullable()();
   IntColumn get sortOrder => integer()();
   DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -47,6 +56,9 @@ class PomodoroSessions extends Table {
   DateTimeColumn get completedAt => dateTime()();
   TextColumn get linkedTaskTitle => text()();
   TextColumn get linkedTaskType => text()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -57,6 +69,9 @@ class Accounts extends Table {
   TextColumn get name => text()();
   RealColumn get balance => real()();
   IntColumn get sortOrder => integer()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -68,6 +83,9 @@ class Budgets extends Table {
   RealColumn get limitAmount => real()();
   TextColumn get categoryFilter => text().nullable()();
   IntColumn get sortOrder => integer()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -78,6 +96,9 @@ class ExpenseCategories extends Table {
   TextColumn get name => text()();
   BoolColumn get isIncome => boolean()();
   IntColumn get sortOrder => integer()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -99,6 +120,9 @@ class ExpenseTransactions extends Table {
   TextColumn get type => text()();
   TextColumn get iconKey => text()();
   DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -110,6 +134,9 @@ class WorkoutSplits extends Table {
   IntColumn get durationMinutes => integer().withDefault(const Constant(0))();
   TextColumn get scheduledWeekdaysJson => text()();
   IntColumn get sortOrder => integer()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -124,6 +151,9 @@ class WorkoutExercises extends Table {
   TextColumn get target => text()();
   TextColumn get targetType => text()();
   IntColumn get sortOrder => integer()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -141,9 +171,21 @@ class CompletedWorkoutLogs extends Table {
   IntColumn get totalSets => integer().nullable()();
   IntColumn get totalReps => integer().nullable()();
   TextColumn get setLogsJson => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(
+    Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
+}
+
+class SyncTombstones extends Table {
+  TextColumn get entityType => text()();
+  TextColumn get entityId => text()();
+  DateTimeColumn get deletedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {entityType, entityId};
 }
 
 @DriftDatabase(
@@ -159,6 +201,7 @@ class CompletedWorkoutLogs extends Table {
     WorkoutSplits,
     WorkoutExercises,
     CompletedWorkoutLogs,
+    SyncTombstones,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -167,6 +210,10 @@ class AppDatabase extends _$AppDatabase {
 
   static const String defaultProfileId = 'default-profile';
   static const String defaultProfileName = 'My Routine';
+  static final DateTime epochZero = DateTime.fromMillisecondsSinceEpoch(
+    0,
+    isUtc: true,
+  );
 
   static const List<String> starterExpenseCategories = [
     'Groceries',
@@ -183,17 +230,68 @@ class AppDatabase extends _$AppDatabase {
   ];
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
     },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(syncTombstones);
+        final migrationSeconds =
+            DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+        const tableNames = [
+          'routine_profiles',
+          'routine_blocks',
+          'todos',
+          'pomodoro_sessions',
+          'accounts',
+          'budgets',
+          'expense_categories',
+          'expense_transactions',
+          'workout_splits',
+          'workout_exercises',
+          'completed_workout_logs',
+        ];
+        for (final table in tableNames) {
+          await customStatement(
+            'ALTER TABLE $table ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0',
+          );
+          await customStatement(
+            'UPDATE $table SET updated_at = $migrationSeconds',
+          );
+        }
+      }
+    },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  Future<void> recordTombstone(
+    String entityType,
+    String entityId,
+    DateTime deletedAtUtc,
+  ) async {
+    await into(syncTombstones).insertOnConflictUpdate(
+      SyncTombstonesCompanion.insert(
+        entityType: entityType,
+        entityId: entityId,
+        deletedAt: deletedAtUtc.toUtc(),
+      ),
+    );
+  }
+
+  Future<void> clearTombstone(String entityType, String entityId) async {
+    await (delete(syncTombstones)
+          ..where(
+            (t) =>
+                t.entityType.equals(entityType) & t.entityId.equals(entityId),
+          ))
+        .go();
+  }
 
   /// Inserts minimal blank-slate defaults when tables are empty.
   Future<void> ensureMinimalDefaults() async {
@@ -205,6 +303,7 @@ class AppDatabase extends _$AppDatabase {
             id: defaultProfileId,
             name: defaultProfileName,
             sortOrder: 0,
+            updatedAt: Value(epochZero),
           ),
         );
       }
@@ -222,6 +321,7 @@ class AppDatabase extends _$AppDatabase {
               name: name,
               isIncome: false,
               sortOrder: i,
+              updatedAt: Value(epochZero),
             ),
             mode: InsertMode.insertOrIgnore,
           );
@@ -237,6 +337,7 @@ class AppDatabase extends _$AppDatabase {
               name: name,
               isIncome: true,
               sortOrder: i,
+              updatedAt: Value(epochZero),
             ),
             mode: InsertMode.insertOrIgnore,
           );
@@ -259,6 +360,7 @@ class AppDatabase extends _$AppDatabase {
       await delete(completedWorkoutLogs).go();
       await delete(workoutExercises).go();
       await delete(workoutSplits).go();
+      await delete(syncTombstones).go();
     });
     await ensureMinimalDefaults();
   }

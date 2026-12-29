@@ -3,12 +3,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/models/pomodoro_models.dart';
 import '../database/app_database.dart' as db;
+import '../services/sync_change_tracker.dart';
+import '../services/sync_merge_engine.dart';
 
 class PomodoroRepository {
-  PomodoroRepository(this._database, this._prefs);
+  PomodoroRepository(
+    this._database,
+    this._prefs, {
+    this._changeTracker,
+    DateTime Function()? nowProvider,
+  }) : _nowProvider = nowProvider ?? DateTime.now;
 
   final db.AppDatabase _database;
   final SharedPreferences _prefs;
+  final SyncChangeTracker? _changeTracker;
+  final DateTime Function() _nowProvider;
 
   static const String _kMode = 'hb.pomodoro.mode';
   static const String _kFocusMinutes = 'hb.pomodoro.focusMinutes';
@@ -27,6 +36,23 @@ class PomodoroRepository {
   static const String _kLinkedTaskBadge = 'hb.pomodoro.linkedTaskBadge';
   static const String _kLinkedTaskType = 'hb.pomodoro.linkedTaskType';
   static const String _kTargetEndTimeMs = 'hb.pomodoro.targetEndTimeMs';
+  static const String _kPomodoroPrefsUpdatedAt =
+      'hb.sync.pomodoroPrefsUpdatedAt';
+
+  DateTime _nowUtc() => _nowProvider().toUtc();
+
+  DateTime getPomodoroPrefsUpdatedAt() {
+    final ms = _prefs.getInt(_kPomodoroPrefsUpdatedAt);
+    if (ms == null) return db.AppDatabase.epochZero;
+    return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  }
+
+  Future<void> setPomodoroPrefsUpdatedAt(DateTime utc) async {
+    await _prefs.setInt(
+      _kPomodoroPrefsUpdatedAt,
+      utc.toUtc().millisecondsSinceEpoch,
+    );
+  }
 
   PomodoroState loadState({bool? fallbackDnd}) {
     const defaults = PomodoroState();
@@ -85,6 +111,23 @@ class PomodoroRepository {
   }
 
   Future<void> saveState(PomodoroState state) async {
+    const defaults = PomodoroState();
+    final prevFocus = _prefs.getInt(_kFocusMinutes) ?? defaults.focusMinutes;
+    final prevShort =
+        _prefs.getInt(_kShortBreakMinutes) ?? defaults.shortBreakMinutes;
+    final prevLong =
+        _prefs.getInt(_kLongBreakMinutes) ?? defaults.longBreakMinutes;
+    final prevTotal = _prefs.getInt(_kTotalSessions) ?? defaults.totalSessions;
+    final prevChime = _prefs.getBool(_kChimeEnabled) ?? defaults.chimeEnabled;
+
+    final syncedPrefsChanged =
+        prevFocus != state.focusMinutes ||
+        prevShort != state.shortBreakMinutes ||
+        prevLong != state.longBreakMinutes ||
+        prevTotal != state.totalSessions ||
+        prevChime != state.chimeEnabled;
+
+    final nowUtc = _nowUtc();
     final futures = <Future<bool>>[
       _prefs.setString(_kMode, state.mode.name),
       _prefs.setInt(_kFocusMinutes, state.focusMinutes),
@@ -114,20 +157,30 @@ class PomodoroRepository {
         _prefs.remove(_kTargetEndTimeMs),
     ];
     await Future.wait(futures);
+    if (syncedPrefsChanged) {
+      await setPomodoroPrefsUpdatedAt(nowUtc);
+      _changeTracker?.markDirty(at: nowUtc);
+    }
   }
 
   Future<void> recordSession(PomodoroSessionLog log) async {
-    await _database.into(_database.pomodoroSessions).insert(
-      db.PomodoroSessionsCompanion.insert(
-        id: log.id,
-        mode: log.mode.name,
-        durationSeconds: log.durationSeconds,
-        completedAt: log.completedAt,
-        linkedTaskTitle: log.linkedTaskTitle,
-        linkedTaskType: log.linkedTaskType.name,
-      ),
-      mode: InsertMode.insertOrReplace,
-    );
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      await _database.clearTombstone(SyncEntityTypes.pomodoroSessions, log.id);
+      await _database.into(_database.pomodoroSessions).insert(
+        db.PomodoroSessionsCompanion.insert(
+          id: log.id,
+          mode: log.mode.name,
+          durationSeconds: log.durationSeconds,
+          completedAt: log.completedAt,
+          linkedTaskTitle: log.linkedTaskTitle,
+          linkedTaskType: log.linkedTaskType.name,
+          updatedAt: Value(nowUtc),
+        ),
+        mode: InsertMode.insertOrReplace,
+      );
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<List<PomodoroSessionLog>> loadSessions() async {
@@ -186,6 +239,7 @@ class PomodoroRepository {
       _prefs.remove(_kLinkedTaskBadge),
       _prefs.remove(_kLinkedTaskType),
       _prefs.remove(_kTargetEndTimeMs),
+      _prefs.remove(_kPomodoroPrefsUpdatedAt),
     ]);
   }
 }

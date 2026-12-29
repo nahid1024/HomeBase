@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ui/core/theme/app_themes.dart';
 
+enum MacOsLaunchBehavior { fullApp, menuBarOnly }
+
 @immutable
 class AppSettings {
   const AppSettings({
@@ -16,6 +18,8 @@ class AppSettings {
     this.chimeSoundTitle = 'Default device chime',
     this.currencyCode = 'BDT',
     this.currencySymbol = '৳',
+    this.menuBarIconEnabled = true,
+    this.launchBehavior = MacOsLaunchBehavior.fullApp,
   });
 
   final HomeBaseThemeId themeId;
@@ -29,6 +33,11 @@ class AppSettings {
   final String chimeSoundTitle;
   final String currencyCode;
   final String currencySymbol;
+  final bool menuBarIconEnabled;
+  final MacOsLaunchBehavior launchBehavior;
+
+  MacOsLaunchBehavior get effectiveLaunchBehavior =>
+      menuBarIconEnabled ? launchBehavior : MacOsLaunchBehavior.fullApp;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'themeId': themeId.name,
@@ -42,6 +51,19 @@ class AppSettings {
     'chimeSoundTitle': chimeSoundTitle,
     'currencyCode': currencyCode,
     'currencySymbol': currencySymbol,
+    'menuBarIconEnabled': menuBarIconEnabled,
+    'launchBehavior': launchBehavior.name,
+  };
+
+  /// Serializes only cross-device preferences (excludes device-local macOS,
+  /// Android DND/chime, and local calendar settings).
+  Map<String, Object?> toSyncedJson() => <String, Object?>{
+    'themeId': themeId.name,
+    'themeMode': themeMode.name,
+    'defaultRoutineProfile': defaultRoutineProfile,
+    'use24HourClock': use24HourClock,
+    'currencyCode': currencyCode,
+    'currencySymbol': currencySymbol,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -52,6 +74,12 @@ class AppSettings {
         ? rawCalIds.whereType<String>().toList()
         : null;
     final rawChimeTitle = json['chimeSoundTitle'] as String?;
+    final launchName = json['launchBehavior'] as String?;
+    final menuBarEnabled = json['menuBarIconEnabled'] as bool? ?? true;
+    final parsedLaunchBehavior = MacOsLaunchBehavior.values.firstWhere(
+      (b) => b.name == launchName,
+      orElse: () => MacOsLaunchBehavior.fullApp,
+    );
     return AppSettings(
       themeId: HomeBaseThemeId.values.firstWhere(
         (t) => t.name == themeName,
@@ -76,6 +104,10 @@ class AppSettings {
           : 'Default device chime',
       currencyCode: (json['currencyCode'] as String?) ?? 'BDT',
       currencySymbol: (json['currencySymbol'] as String?) ?? '৳',
+      menuBarIconEnabled: menuBarEnabled,
+      launchBehavior: menuBarEnabled
+          ? parsedLaunchBehavior
+          : MacOsLaunchBehavior.fullApp,
     );
   }
 
@@ -93,7 +125,11 @@ class AppSettings {
     String? chimeSoundTitle,
     String? currencyCode,
     String? currencySymbol,
+    bool? menuBarIconEnabled,
+    MacOsLaunchBehavior? launchBehavior,
   }) {
+    final nextMenuBarEnabled = menuBarIconEnabled ?? this.menuBarIconEnabled;
+    final nextLaunchBehavior = launchBehavior ?? this.launchBehavior;
     return AppSettings(
       themeId: themeId ?? this.themeId,
       themeMode: themeMode ?? this.themeMode,
@@ -112,6 +148,10 @@ class AppSettings {
       chimeSoundTitle: chimeSoundTitle ?? this.chimeSoundTitle,
       currencyCode: currencyCode ?? this.currencyCode,
       currencySymbol: currencySymbol ?? this.currencySymbol,
+      menuBarIconEnabled: nextMenuBarEnabled,
+      launchBehavior: nextMenuBarEnabled
+          ? nextLaunchBehavior
+          : MacOsLaunchBehavior.fullApp,
     );
   }
 }

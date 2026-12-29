@@ -4,6 +4,8 @@ import 'package:drift/drift.dart';
 
 import '../../domain/models/workout_models.dart';
 import '../database/app_database.dart' as db;
+import '../services/sync_change_tracker.dart';
+import '../services/sync_merge_engine.dart';
 
 class WorkoutSnapshot {
   const WorkoutSnapshot({
@@ -20,9 +22,17 @@ class WorkoutSnapshot {
 }
 
 class WorkoutRepository {
-  WorkoutRepository(this._database);
+  WorkoutRepository(
+    this._database, {
+    this._changeTracker,
+    DateTime Function()? nowProvider,
+  }) : _nowProvider = nowProvider ?? DateTime.now;
 
   final db.AppDatabase _database;
+  final SyncChangeTracker? _changeTracker;
+  final DateTime Function() _nowProvider;
+
+  DateTime _nowUtc() => _nowProvider().toUtc();
 
   static DateTime _dayOnly(DateTime d) {
     final local = d.toLocal();
@@ -76,7 +86,7 @@ class WorkoutRepository {
   }
 
   Future<WorkoutSnapshot> loadSnapshot({DateTime? now}) async {
-    final current = now ?? DateTime.now();
+    final current = now ?? _nowProvider();
 
     final splitRows = await (_database.select(_database.workoutSplits)
           ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
@@ -143,7 +153,9 @@ class WorkoutRepository {
   }
 
   Future<void> upsertSplit(WorkoutRoutine split, {required int sortOrder}) async {
+    final nowUtc = _nowUtc();
     await _database.transaction(() async {
+      await _database.clearTombstone(SyncEntityTypes.workoutSplits, split.id);
       await _database.into(_database.workoutSplits).insertOnConflictUpdate(
         db.WorkoutSplitsCompanion.insert(
           id: split.id,
@@ -151,8 +163,33 @@ class WorkoutRepository {
           durationMinutes: Value(split.durationMinutes),
           scheduledWeekdaysJson: jsonEncode(split.scheduledWeekdays),
           sortOrder: sortOrder,
+          updatedAt: Value(nowUtc),
         ),
       );
+
+      final existingExercises = await (_database.select(_database.workoutExercises)
+            ..where((t) => t.splitId.equals(split.id)))
+          .get();
+
+      final incomingIds = <String>{};
+      final assignedIds = <String>[];
+      for (int i = 0; i < split.exercises.length; i++) {
+        final ex = split.exercises[i];
+        final id =
+            ex.id ?? 'ex-${split.id}-$i-${nowUtc.microsecondsSinceEpoch}';
+        incomingIds.add(id);
+        assignedIds.add(id);
+      }
+
+      for (final old in existingExercises) {
+        if (!incomingIds.contains(old.id)) {
+          await _database.recordTombstone(
+            SyncEntityTypes.workoutExercises,
+            old.id,
+            nowUtc,
+          );
+        }
+      }
 
       await (_database.delete(_database.workoutExercises)
             ..where((t) => t.splitId.equals(split.id)))
@@ -160,49 +197,92 @@ class WorkoutRepository {
 
       for (int i = 0; i < split.exercises.length; i++) {
         final ex = split.exercises[i];
+        final exId = assignedIds[i];
+        await _database.clearTombstone(SyncEntityTypes.workoutExercises, exId);
         await _database.into(_database.workoutExercises).insert(
           db.WorkoutExercisesCompanion.insert(
-            id:
-                ex.id ??
-                'ex-${split.id}-$i-${DateTime.now().microsecondsSinceEpoch}',
+            id: exId,
             splitId: split.id,
             name: ex.name,
             target: ex.target,
             targetType: ex.targetType.name,
             sortOrder: i,
+            updatedAt: Value(nowUtc),
           ),
           mode: InsertMode.insertOrReplace,
         );
       }
     });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> deleteSplit(String splitId) async {
-    await (_database.delete(_database.workoutSplits)
-          ..where((t) => t.id.equals(splitId)))
-        .go();
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      final childExercises = await (_database.select(_database.workoutExercises)
+            ..where((t) => t.splitId.equals(splitId)))
+          .get();
+      for (final ex in childExercises) {
+        await _database.recordTombstone(
+          SyncEntityTypes.workoutExercises,
+          ex.id,
+          nowUtc,
+        );
+      }
+      await _database.recordTombstone(
+        SyncEntityTypes.workoutSplits,
+        splitId,
+        nowUtc,
+      );
+      await (_database.delete(_database.workoutSplits)
+            ..where((t) => t.id.equals(splitId)))
+          .go();
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> insertCompletedLog(CompletedWorkoutLog log) async {
-    await _database.into(_database.completedWorkoutLogs).insert(
-      _logCompanion(log),
-      mode: InsertMode.insertOrReplace,
-    );
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      await _database.clearTombstone(
+        SyncEntityTypes.completedWorkoutLogs,
+        log.id,
+      );
+      await _database.into(_database.completedWorkoutLogs).insert(
+        _logCompanion(log, nowUtc),
+        mode: InsertMode.insertOrReplace,
+      );
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> updateCompletedLog(CompletedWorkoutLog log) async {
+    final nowUtc = _nowUtc();
     await (_database.update(_database.completedWorkoutLogs)
           ..where((t) => t.id.equals(log.id)))
-        .write(_logCompanion(log));
+        .write(_logCompanion(log, nowUtc));
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
   Future<void> deleteCompletedLog(String logId) async {
-    await (_database.delete(_database.completedWorkoutLogs)
-          ..where((t) => t.id.equals(logId)))
-        .go();
+    final nowUtc = _nowUtc();
+    await _database.transaction(() async {
+      await _database.recordTombstone(
+        SyncEntityTypes.completedWorkoutLogs,
+        logId,
+        nowUtc,
+      );
+      await (_database.delete(_database.completedWorkoutLogs)
+            ..where((t) => t.id.equals(logId)))
+          .go();
+    });
+    _changeTracker?.markDirty(at: nowUtc);
   }
 
-  db.CompletedWorkoutLogsCompanion _logCompanion(CompletedWorkoutLog log) {
+  db.CompletedWorkoutLogsCompanion _logCompanion(
+    CompletedWorkoutLog log,
+    DateTime updatedAtUtc,
+  ) {
     return db.CompletedWorkoutLogsCompanion.insert(
       id: log.id,
       splitId: Value(log.splitId),
@@ -215,6 +295,7 @@ class WorkoutRepository {
       totalSets: Value(log.totalSets),
       totalReps: Value(log.totalReps),
       setLogsJson: Value(encodeSetLogs(log.setLogs)),
+      updatedAt: Value(updatedAtUtc),
     );
   }
 

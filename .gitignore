@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Local Google Drive OAuth config
+macos/Runner/Configs/GoogleSignIn.local.xcconfig
+ios/Flutter/GoogleSignIn.local.xcconfig
+config/*.local.json

@@ -38,8 +38,20 @@ class $RoutineProfilesTable extends RoutineProfiles
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, sortOrder];
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, sortOrder, updatedAt];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -73,6 +85,12 @@ class $RoutineProfilesTable extends RoutineProfiles
     } else if (isInserting) {
       context.missing(_sortOrderMeta);
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -94,6 +112,10 @@ class $RoutineProfilesTable extends RoutineProfiles
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -107,10 +129,12 @@ class RoutineProfile extends DataClass implements Insertable<RoutineProfile> {
   final String id;
   final String name;
   final int sortOrder;
+  final DateTime updatedAt;
   const RoutineProfile({
     required this.id,
     required this.name,
     required this.sortOrder,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -118,6 +142,7 @@ class RoutineProfile extends DataClass implements Insertable<RoutineProfile> {
     map['id'] = Variable<String>(id);
     map['name'] = Variable<String>(name);
     map['sort_order'] = Variable<int>(sortOrder);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -126,6 +151,7 @@ class RoutineProfile extends DataClass implements Insertable<RoutineProfile> {
       id: Value(id),
       name: Value(name),
       sortOrder: Value(sortOrder),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -138,6 +164,7 @@ class RoutineProfile extends DataClass implements Insertable<RoutineProfile> {
       id: serializer.fromJson<String>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -147,20 +174,27 @@ class RoutineProfile extends DataClass implements Insertable<RoutineProfile> {
       'id': serializer.toJson<String>(id),
       'name': serializer.toJson<String>(name),
       'sortOrder': serializer.toJson<int>(sortOrder),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
-  RoutineProfile copyWith({String? id, String? name, int? sortOrder}) =>
-      RoutineProfile(
-        id: id ?? this.id,
-        name: name ?? this.name,
-        sortOrder: sortOrder ?? this.sortOrder,
-      );
+  RoutineProfile copyWith({
+    String? id,
+    String? name,
+    int? sortOrder,
+    DateTime? updatedAt,
+  }) => RoutineProfile(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    sortOrder: sortOrder ?? this.sortOrder,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
   RoutineProfile copyWithCompanion(RoutineProfilesCompanion data) {
     return RoutineProfile(
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -169,37 +203,42 @@ class RoutineProfile extends DataClass implements Insertable<RoutineProfile> {
     return (StringBuffer('RoutineProfile(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('sortOrder: $sortOrder')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, sortOrder);
+  int get hashCode => Object.hash(id, name, sortOrder, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is RoutineProfile &&
           other.id == this.id &&
           other.name == this.name &&
-          other.sortOrder == this.sortOrder);
+          other.sortOrder == this.sortOrder &&
+          other.updatedAt == this.updatedAt);
 }
 
 class RoutineProfilesCompanion extends UpdateCompanion<RoutineProfile> {
   final Value<String> id;
   final Value<String> name;
   final Value<int> sortOrder;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const RoutineProfilesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RoutineProfilesCompanion.insert({
     required String id,
     required String name,
     required int sortOrder,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -208,12 +247,14 @@ class RoutineProfilesCompanion extends UpdateCompanion<RoutineProfile> {
     Expression<String>? id,
     Expression<String>? name,
     Expression<int>? sortOrder,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (sortOrder != null) 'sort_order': sortOrder,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -222,12 +263,14 @@ class RoutineProfilesCompanion extends UpdateCompanion<RoutineProfile> {
     Value<String>? id,
     Value<String>? name,
     Value<int>? sortOrder,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return RoutineProfilesCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       sortOrder: sortOrder ?? this.sortOrder,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -244,6 +287,9 @@ class RoutineProfilesCompanion extends UpdateCompanion<RoutineProfile> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -256,6 +302,7 @@ class RoutineProfilesCompanion extends UpdateCompanion<RoutineProfile> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -361,6 +408,18 @@ class $RoutineBlocksTable extends RoutineBlocks
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -371,6 +430,7 @@ class $RoutineBlocksTable extends RoutineBlocks
     durationMinutes,
     isCompleted,
     isUpNext,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -450,6 +510,12 @@ class $RoutineBlocksTable extends RoutineBlocks
         isUpNext.isAcceptableOrUnknown(data['is_up_next']!, _isUpNextMeta),
       );
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -491,6 +557,10 @@ class $RoutineBlocksTable extends RoutineBlocks
         DriftSqlType.bool,
         data['${effectivePrefix}is_up_next'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -509,6 +579,7 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
   final int durationMinutes;
   final bool isCompleted;
   final bool isUpNext;
+  final DateTime updatedAt;
   const RoutineBlock({
     required this.id,
     required this.profileId,
@@ -518,6 +589,7 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
     required this.durationMinutes,
     required this.isCompleted,
     required this.isUpNext,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -530,6 +602,7 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
     map['duration_minutes'] = Variable<int>(durationMinutes);
     map['is_completed'] = Variable<bool>(isCompleted);
     map['is_up_next'] = Variable<bool>(isUpNext);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -543,6 +616,7 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
       durationMinutes: Value(durationMinutes),
       isCompleted: Value(isCompleted),
       isUpNext: Value(isUpNext),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -562,6 +636,7 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
       durationMinutes: serializer.fromJson<int>(json['durationMinutes']),
       isCompleted: serializer.fromJson<bool>(json['isCompleted']),
       isUpNext: serializer.fromJson<bool>(json['isUpNext']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -576,6 +651,7 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
       'durationMinutes': serializer.toJson<int>(durationMinutes),
       'isCompleted': serializer.toJson<bool>(isCompleted),
       'isUpNext': serializer.toJson<bool>(isUpNext),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -588,6 +664,7 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
     int? durationMinutes,
     bool? isCompleted,
     bool? isUpNext,
+    DateTime? updatedAt,
   }) => RoutineBlock(
     id: id ?? this.id,
     profileId: profileId ?? this.profileId,
@@ -597,6 +674,7 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
     durationMinutes: durationMinutes ?? this.durationMinutes,
     isCompleted: isCompleted ?? this.isCompleted,
     isUpNext: isUpNext ?? this.isUpNext,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   RoutineBlock copyWithCompanion(RoutineBlocksCompanion data) {
     return RoutineBlock(
@@ -614,6 +692,7 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
           ? data.isCompleted.value
           : this.isCompleted,
       isUpNext: data.isUpNext.present ? data.isUpNext.value : this.isUpNext,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -627,7 +706,8 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
           ..write('subtitle: $subtitle, ')
           ..write('durationMinutes: $durationMinutes, ')
           ..write('isCompleted: $isCompleted, ')
-          ..write('isUpNext: $isUpNext')
+          ..write('isUpNext: $isUpNext, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
@@ -642,6 +722,7 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
     durationMinutes,
     isCompleted,
     isUpNext,
+    updatedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -654,7 +735,8 @@ class RoutineBlock extends DataClass implements Insertable<RoutineBlock> {
           other.subtitle == this.subtitle &&
           other.durationMinutes == this.durationMinutes &&
           other.isCompleted == this.isCompleted &&
-          other.isUpNext == this.isUpNext);
+          other.isUpNext == this.isUpNext &&
+          other.updatedAt == this.updatedAt);
 }
 
 class RoutineBlocksCompanion extends UpdateCompanion<RoutineBlock> {
@@ -666,6 +748,7 @@ class RoutineBlocksCompanion extends UpdateCompanion<RoutineBlock> {
   final Value<int> durationMinutes;
   final Value<bool> isCompleted;
   final Value<bool> isUpNext;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const RoutineBlocksCompanion({
     this.id = const Value.absent(),
@@ -676,6 +759,7 @@ class RoutineBlocksCompanion extends UpdateCompanion<RoutineBlock> {
     this.durationMinutes = const Value.absent(),
     this.isCompleted = const Value.absent(),
     this.isUpNext = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RoutineBlocksCompanion.insert({
@@ -687,6 +771,7 @@ class RoutineBlocksCompanion extends UpdateCompanion<RoutineBlock> {
     required int durationMinutes,
     this.isCompleted = const Value.absent(),
     this.isUpNext = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        profileId = Value(profileId),
@@ -703,6 +788,7 @@ class RoutineBlocksCompanion extends UpdateCompanion<RoutineBlock> {
     Expression<int>? durationMinutes,
     Expression<bool>? isCompleted,
     Expression<bool>? isUpNext,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -715,6 +801,7 @@ class RoutineBlocksCompanion extends UpdateCompanion<RoutineBlock> {
       if (durationMinutes != null) 'duration_minutes': durationMinutes,
       if (isCompleted != null) 'is_completed': isCompleted,
       if (isUpNext != null) 'is_up_next': isUpNext,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -728,6 +815,7 @@ class RoutineBlocksCompanion extends UpdateCompanion<RoutineBlock> {
     Value<int>? durationMinutes,
     Value<bool>? isCompleted,
     Value<bool>? isUpNext,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return RoutineBlocksCompanion(
@@ -739,6 +827,7 @@ class RoutineBlocksCompanion extends UpdateCompanion<RoutineBlock> {
       durationMinutes: durationMinutes ?? this.durationMinutes,
       isCompleted: isCompleted ?? this.isCompleted,
       isUpNext: isUpNext ?? this.isUpNext,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -770,6 +859,9 @@ class RoutineBlocksCompanion extends UpdateCompanion<RoutineBlock> {
     if (isUpNext.present) {
       map['is_up_next'] = Variable<bool>(isUpNext.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -787,6 +879,7 @@ class RoutineBlocksCompanion extends UpdateCompanion<RoutineBlock> {
           ..write('durationMinutes: $durationMinutes, ')
           ..write('isCompleted: $isCompleted, ')
           ..write('isUpNext: $isUpNext, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -864,6 +957,18 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -872,6 +977,7 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
     reminderAt,
     sortOrder,
     createdAt,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -929,6 +1035,12 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -962,6 +1074,10 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -978,6 +1094,7 @@ class Todo extends DataClass implements Insertable<Todo> {
   final DateTime? reminderAt;
   final int sortOrder;
   final DateTime createdAt;
+  final DateTime updatedAt;
   const Todo({
     required this.id,
     required this.title,
@@ -985,6 +1102,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     this.reminderAt,
     required this.sortOrder,
     required this.createdAt,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -997,6 +1115,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     }
     map['sort_order'] = Variable<int>(sortOrder);
     map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -1010,6 +1129,7 @@ class Todo extends DataClass implements Insertable<Todo> {
           : Value(reminderAt),
       sortOrder: Value(sortOrder),
       createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -1025,6 +1145,7 @@ class Todo extends DataClass implements Insertable<Todo> {
       reminderAt: serializer.fromJson<DateTime?>(json['reminderAt']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -1037,6 +1158,7 @@ class Todo extends DataClass implements Insertable<Todo> {
       'reminderAt': serializer.toJson<DateTime?>(reminderAt),
       'sortOrder': serializer.toJson<int>(sortOrder),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -1047,6 +1169,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     Value<DateTime?> reminderAt = const Value.absent(),
     int? sortOrder,
     DateTime? createdAt,
+    DateTime? updatedAt,
   }) => Todo(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1054,6 +1177,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     reminderAt: reminderAt.present ? reminderAt.value : this.reminderAt,
     sortOrder: sortOrder ?? this.sortOrder,
     createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   Todo copyWithCompanion(TodosCompanion data) {
     return Todo(
@@ -1067,6 +1191,7 @@ class Todo extends DataClass implements Insertable<Todo> {
           : this.reminderAt,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -1078,14 +1203,22 @@ class Todo extends DataClass implements Insertable<Todo> {
           ..write('isCompleted: $isCompleted, ')
           ..write('reminderAt: $reminderAt, ')
           ..write('sortOrder: $sortOrder, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, title, isCompleted, reminderAt, sortOrder, createdAt);
+  int get hashCode => Object.hash(
+    id,
+    title,
+    isCompleted,
+    reminderAt,
+    sortOrder,
+    createdAt,
+    updatedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1095,7 +1228,8 @@ class Todo extends DataClass implements Insertable<Todo> {
           other.isCompleted == this.isCompleted &&
           other.reminderAt == this.reminderAt &&
           other.sortOrder == this.sortOrder &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
 }
 
 class TodosCompanion extends UpdateCompanion<Todo> {
@@ -1105,6 +1239,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
   final Value<DateTime?> reminderAt;
   final Value<int> sortOrder;
   final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const TodosCompanion({
     this.id = const Value.absent(),
@@ -1113,6 +1248,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     this.reminderAt = const Value.absent(),
     this.sortOrder = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TodosCompanion.insert({
@@ -1122,6 +1258,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     this.reminderAt = const Value.absent(),
     required int sortOrder,
     required DateTime createdAt,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -1134,6 +1271,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     Expression<DateTime>? reminderAt,
     Expression<int>? sortOrder,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1143,6 +1281,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
       if (reminderAt != null) 'reminder_at': reminderAt,
       if (sortOrder != null) 'sort_order': sortOrder,
       if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1154,6 +1293,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     Value<DateTime?>? reminderAt,
     Value<int>? sortOrder,
     Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return TodosCompanion(
@@ -1163,6 +1303,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
       reminderAt: reminderAt ?? this.reminderAt,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1188,6 +1329,9 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1203,6 +1347,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
           ..write('reminderAt: $reminderAt, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1277,6 +1422,18 @@ class $PomodoroSessionsTable extends PomodoroSessions
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1285,6 +1442,7 @@ class $PomodoroSessionsTable extends PomodoroSessions
     completedAt,
     linkedTaskTitle,
     linkedTaskType,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1355,6 +1513,12 @@ class $PomodoroSessionsTable extends PomodoroSessions
     } else if (isInserting) {
       context.missing(_linkedTaskTypeMeta);
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -1388,6 +1552,10 @@ class $PomodoroSessionsTable extends PomodoroSessions
         DriftSqlType.string,
         data['${effectivePrefix}linked_task_type'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -1404,6 +1572,7 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
   final DateTime completedAt;
   final String linkedTaskTitle;
   final String linkedTaskType;
+  final DateTime updatedAt;
   const PomodoroSession({
     required this.id,
     required this.mode,
@@ -1411,6 +1580,7 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
     required this.completedAt,
     required this.linkedTaskTitle,
     required this.linkedTaskType,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1421,6 +1591,7 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
     map['completed_at'] = Variable<DateTime>(completedAt);
     map['linked_task_title'] = Variable<String>(linkedTaskTitle);
     map['linked_task_type'] = Variable<String>(linkedTaskType);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -1432,6 +1603,7 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
       completedAt: Value(completedAt),
       linkedTaskTitle: Value(linkedTaskTitle),
       linkedTaskType: Value(linkedTaskType),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -1447,6 +1619,7 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
       completedAt: serializer.fromJson<DateTime>(json['completedAt']),
       linkedTaskTitle: serializer.fromJson<String>(json['linkedTaskTitle']),
       linkedTaskType: serializer.fromJson<String>(json['linkedTaskType']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -1459,6 +1632,7 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
       'completedAt': serializer.toJson<DateTime>(completedAt),
       'linkedTaskTitle': serializer.toJson<String>(linkedTaskTitle),
       'linkedTaskType': serializer.toJson<String>(linkedTaskType),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -1469,6 +1643,7 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
     DateTime? completedAt,
     String? linkedTaskTitle,
     String? linkedTaskType,
+    DateTime? updatedAt,
   }) => PomodoroSession(
     id: id ?? this.id,
     mode: mode ?? this.mode,
@@ -1476,6 +1651,7 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
     completedAt: completedAt ?? this.completedAt,
     linkedTaskTitle: linkedTaskTitle ?? this.linkedTaskTitle,
     linkedTaskType: linkedTaskType ?? this.linkedTaskType,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   PomodoroSession copyWithCompanion(PomodoroSessionsCompanion data) {
     return PomodoroSession(
@@ -1493,6 +1669,7 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
       linkedTaskType: data.linkedTaskType.present
           ? data.linkedTaskType.value
           : this.linkedTaskType,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -1504,7 +1681,8 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
           ..write('durationSeconds: $durationSeconds, ')
           ..write('completedAt: $completedAt, ')
           ..write('linkedTaskTitle: $linkedTaskTitle, ')
-          ..write('linkedTaskType: $linkedTaskType')
+          ..write('linkedTaskType: $linkedTaskType, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
@@ -1517,6 +1695,7 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
     completedAt,
     linkedTaskTitle,
     linkedTaskType,
+    updatedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -1527,7 +1706,8 @@ class PomodoroSession extends DataClass implements Insertable<PomodoroSession> {
           other.durationSeconds == this.durationSeconds &&
           other.completedAt == this.completedAt &&
           other.linkedTaskTitle == this.linkedTaskTitle &&
-          other.linkedTaskType == this.linkedTaskType);
+          other.linkedTaskType == this.linkedTaskType &&
+          other.updatedAt == this.updatedAt);
 }
 
 class PomodoroSessionsCompanion extends UpdateCompanion<PomodoroSession> {
@@ -1537,6 +1717,7 @@ class PomodoroSessionsCompanion extends UpdateCompanion<PomodoroSession> {
   final Value<DateTime> completedAt;
   final Value<String> linkedTaskTitle;
   final Value<String> linkedTaskType;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const PomodoroSessionsCompanion({
     this.id = const Value.absent(),
@@ -1545,6 +1726,7 @@ class PomodoroSessionsCompanion extends UpdateCompanion<PomodoroSession> {
     this.completedAt = const Value.absent(),
     this.linkedTaskTitle = const Value.absent(),
     this.linkedTaskType = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   PomodoroSessionsCompanion.insert({
@@ -1554,6 +1736,7 @@ class PomodoroSessionsCompanion extends UpdateCompanion<PomodoroSession> {
     required DateTime completedAt,
     required String linkedTaskTitle,
     required String linkedTaskType,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        mode = Value(mode),
@@ -1568,6 +1751,7 @@ class PomodoroSessionsCompanion extends UpdateCompanion<PomodoroSession> {
     Expression<DateTime>? completedAt,
     Expression<String>? linkedTaskTitle,
     Expression<String>? linkedTaskType,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1577,6 +1761,7 @@ class PomodoroSessionsCompanion extends UpdateCompanion<PomodoroSession> {
       if (completedAt != null) 'completed_at': completedAt,
       if (linkedTaskTitle != null) 'linked_task_title': linkedTaskTitle,
       if (linkedTaskType != null) 'linked_task_type': linkedTaskType,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1588,6 +1773,7 @@ class PomodoroSessionsCompanion extends UpdateCompanion<PomodoroSession> {
     Value<DateTime>? completedAt,
     Value<String>? linkedTaskTitle,
     Value<String>? linkedTaskType,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return PomodoroSessionsCompanion(
@@ -1597,6 +1783,7 @@ class PomodoroSessionsCompanion extends UpdateCompanion<PomodoroSession> {
       completedAt: completedAt ?? this.completedAt,
       linkedTaskTitle: linkedTaskTitle ?? this.linkedTaskTitle,
       linkedTaskType: linkedTaskType ?? this.linkedTaskType,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1622,6 +1809,9 @@ class PomodoroSessionsCompanion extends UpdateCompanion<PomodoroSession> {
     if (linkedTaskType.present) {
       map['linked_task_type'] = Variable<String>(linkedTaskType.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1637,6 +1827,7 @@ class PomodoroSessionsCompanion extends UpdateCompanion<PomodoroSession> {
           ..write('completedAt: $completedAt, ')
           ..write('linkedTaskTitle: $linkedTaskTitle, ')
           ..write('linkedTaskType: $linkedTaskType, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1688,8 +1879,26 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, balance, sortOrder];
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    balance,
+    sortOrder,
+    updatedAt,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1731,6 +1940,12 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     } else if (isInserting) {
       context.missing(_sortOrderMeta);
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -1756,6 +1971,10 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -1770,11 +1989,13 @@ class Account extends DataClass implements Insertable<Account> {
   final String name;
   final double balance;
   final int sortOrder;
+  final DateTime updatedAt;
   const Account({
     required this.id,
     required this.name,
     required this.balance,
     required this.sortOrder,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1783,6 +2004,7 @@ class Account extends DataClass implements Insertable<Account> {
     map['name'] = Variable<String>(name);
     map['balance'] = Variable<double>(balance);
     map['sort_order'] = Variable<int>(sortOrder);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -1792,6 +2014,7 @@ class Account extends DataClass implements Insertable<Account> {
       name: Value(name),
       balance: Value(balance),
       sortOrder: Value(sortOrder),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -1805,6 +2028,7 @@ class Account extends DataClass implements Insertable<Account> {
       name: serializer.fromJson<String>(json['name']),
       balance: serializer.fromJson<double>(json['balance']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -1815,6 +2039,7 @@ class Account extends DataClass implements Insertable<Account> {
       'name': serializer.toJson<String>(name),
       'balance': serializer.toJson<double>(balance),
       'sortOrder': serializer.toJson<int>(sortOrder),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -1823,11 +2048,13 @@ class Account extends DataClass implements Insertable<Account> {
     String? name,
     double? balance,
     int? sortOrder,
+    DateTime? updatedAt,
   }) => Account(
     id: id ?? this.id,
     name: name ?? this.name,
     balance: balance ?? this.balance,
     sortOrder: sortOrder ?? this.sortOrder,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   Account copyWithCompanion(AccountsCompanion data) {
     return Account(
@@ -1835,6 +2062,7 @@ class Account extends DataClass implements Insertable<Account> {
       name: data.name.present ? data.name.value : this.name,
       balance: data.balance.present ? data.balance.value : this.balance,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -1844,13 +2072,14 @@ class Account extends DataClass implements Insertable<Account> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('balance: $balance, ')
-          ..write('sortOrder: $sortOrder')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, balance, sortOrder);
+  int get hashCode => Object.hash(id, name, balance, sortOrder, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1858,7 +2087,8 @@ class Account extends DataClass implements Insertable<Account> {
           other.id == this.id &&
           other.name == this.name &&
           other.balance == this.balance &&
-          other.sortOrder == this.sortOrder);
+          other.sortOrder == this.sortOrder &&
+          other.updatedAt == this.updatedAt);
 }
 
 class AccountsCompanion extends UpdateCompanion<Account> {
@@ -1866,12 +2096,14 @@ class AccountsCompanion extends UpdateCompanion<Account> {
   final Value<String> name;
   final Value<double> balance;
   final Value<int> sortOrder;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const AccountsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.balance = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   AccountsCompanion.insert({
@@ -1879,6 +2111,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     required String name,
     required double balance,
     required int sortOrder,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -1889,6 +2122,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     Expression<String>? name,
     Expression<double>? balance,
     Expression<int>? sortOrder,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1896,6 +2130,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
       if (name != null) 'name': name,
       if (balance != null) 'balance': balance,
       if (sortOrder != null) 'sort_order': sortOrder,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1905,6 +2140,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     Value<String>? name,
     Value<double>? balance,
     Value<int>? sortOrder,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return AccountsCompanion(
@@ -1912,6 +2148,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
       name: name ?? this.name,
       balance: balance ?? this.balance,
       sortOrder: sortOrder ?? this.sortOrder,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1931,6 +2168,9 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1944,6 +2184,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
           ..write('name: $name, ')
           ..write('balance: $balance, ')
           ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2006,6 +2247,18 @@ class $BudgetsTable extends Budgets with TableInfo<$BudgetsTable, Budget> {
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2013,6 +2266,7 @@ class $BudgetsTable extends Budgets with TableInfo<$BudgetsTable, Budget> {
     limitAmount,
     categoryFilter,
     sortOrder,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2067,6 +2321,12 @@ class $BudgetsTable extends Budgets with TableInfo<$BudgetsTable, Budget> {
     } else if (isInserting) {
       context.missing(_sortOrderMeta);
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -2096,6 +2356,10 @@ class $BudgetsTable extends Budgets with TableInfo<$BudgetsTable, Budget> {
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -2111,12 +2375,14 @@ class Budget extends DataClass implements Insertable<Budget> {
   final double limitAmount;
   final String? categoryFilter;
   final int sortOrder;
+  final DateTime updatedAt;
   const Budget({
     required this.id,
     required this.name,
     required this.limitAmount,
     this.categoryFilter,
     required this.sortOrder,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2128,6 +2394,7 @@ class Budget extends DataClass implements Insertable<Budget> {
       map['category_filter'] = Variable<String>(categoryFilter);
     }
     map['sort_order'] = Variable<int>(sortOrder);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -2140,6 +2407,7 @@ class Budget extends DataClass implements Insertable<Budget> {
           ? const Value.absent()
           : Value(categoryFilter),
       sortOrder: Value(sortOrder),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -2154,6 +2422,7 @@ class Budget extends DataClass implements Insertable<Budget> {
       limitAmount: serializer.fromJson<double>(json['limitAmount']),
       categoryFilter: serializer.fromJson<String?>(json['categoryFilter']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -2165,6 +2434,7 @@ class Budget extends DataClass implements Insertable<Budget> {
       'limitAmount': serializer.toJson<double>(limitAmount),
       'categoryFilter': serializer.toJson<String?>(categoryFilter),
       'sortOrder': serializer.toJson<int>(sortOrder),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -2174,6 +2444,7 @@ class Budget extends DataClass implements Insertable<Budget> {
     double? limitAmount,
     Value<String?> categoryFilter = const Value.absent(),
     int? sortOrder,
+    DateTime? updatedAt,
   }) => Budget(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -2182,6 +2453,7 @@ class Budget extends DataClass implements Insertable<Budget> {
         ? categoryFilter.value
         : this.categoryFilter,
     sortOrder: sortOrder ?? this.sortOrder,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   Budget copyWithCompanion(BudgetsCompanion data) {
     return Budget(
@@ -2194,6 +2466,7 @@ class Budget extends DataClass implements Insertable<Budget> {
           ? data.categoryFilter.value
           : this.categoryFilter,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -2204,14 +2477,15 @@ class Budget extends DataClass implements Insertable<Budget> {
           ..write('name: $name, ')
           ..write('limitAmount: $limitAmount, ')
           ..write('categoryFilter: $categoryFilter, ')
-          ..write('sortOrder: $sortOrder')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, name, limitAmount, categoryFilter, sortOrder);
+      Object.hash(id, name, limitAmount, categoryFilter, sortOrder, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2220,7 +2494,8 @@ class Budget extends DataClass implements Insertable<Budget> {
           other.name == this.name &&
           other.limitAmount == this.limitAmount &&
           other.categoryFilter == this.categoryFilter &&
-          other.sortOrder == this.sortOrder);
+          other.sortOrder == this.sortOrder &&
+          other.updatedAt == this.updatedAt);
 }
 
 class BudgetsCompanion extends UpdateCompanion<Budget> {
@@ -2229,6 +2504,7 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
   final Value<double> limitAmount;
   final Value<String?> categoryFilter;
   final Value<int> sortOrder;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const BudgetsCompanion({
     this.id = const Value.absent(),
@@ -2236,6 +2512,7 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
     this.limitAmount = const Value.absent(),
     this.categoryFilter = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BudgetsCompanion.insert({
@@ -2244,6 +2521,7 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
     required double limitAmount,
     this.categoryFilter = const Value.absent(),
     required int sortOrder,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -2255,6 +2533,7 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
     Expression<double>? limitAmount,
     Expression<String>? categoryFilter,
     Expression<int>? sortOrder,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2263,6 +2542,7 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
       if (limitAmount != null) 'limit_amount': limitAmount,
       if (categoryFilter != null) 'category_filter': categoryFilter,
       if (sortOrder != null) 'sort_order': sortOrder,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2273,6 +2553,7 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
     Value<double>? limitAmount,
     Value<String?>? categoryFilter,
     Value<int>? sortOrder,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return BudgetsCompanion(
@@ -2281,6 +2562,7 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
       limitAmount: limitAmount ?? this.limitAmount,
       categoryFilter: categoryFilter ?? this.categoryFilter,
       sortOrder: sortOrder ?? this.sortOrder,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2303,6 +2585,9 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2317,6 +2602,7 @@ class BudgetsCompanion extends UpdateCompanion<Budget> {
           ..write('limitAmount: $limitAmount, ')
           ..write('categoryFilter: $categoryFilter, ')
           ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2372,8 +2658,26 @@ class $ExpenseCategoriesTable extends ExpenseCategories
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, isIncome, sortOrder];
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    isIncome,
+    sortOrder,
+    updatedAt,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -2415,6 +2719,12 @@ class $ExpenseCategoriesTable extends ExpenseCategories
     } else if (isInserting) {
       context.missing(_sortOrderMeta);
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -2440,6 +2750,10 @@ class $ExpenseCategoriesTable extends ExpenseCategories
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -2454,11 +2768,13 @@ class ExpenseCategory extends DataClass implements Insertable<ExpenseCategory> {
   final String name;
   final bool isIncome;
   final int sortOrder;
+  final DateTime updatedAt;
   const ExpenseCategory({
     required this.id,
     required this.name,
     required this.isIncome,
     required this.sortOrder,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2467,6 +2783,7 @@ class ExpenseCategory extends DataClass implements Insertable<ExpenseCategory> {
     map['name'] = Variable<String>(name);
     map['is_income'] = Variable<bool>(isIncome);
     map['sort_order'] = Variable<int>(sortOrder);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -2476,6 +2793,7 @@ class ExpenseCategory extends DataClass implements Insertable<ExpenseCategory> {
       name: Value(name),
       isIncome: Value(isIncome),
       sortOrder: Value(sortOrder),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -2489,6 +2807,7 @@ class ExpenseCategory extends DataClass implements Insertable<ExpenseCategory> {
       name: serializer.fromJson<String>(json['name']),
       isIncome: serializer.fromJson<bool>(json['isIncome']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -2499,6 +2818,7 @@ class ExpenseCategory extends DataClass implements Insertable<ExpenseCategory> {
       'name': serializer.toJson<String>(name),
       'isIncome': serializer.toJson<bool>(isIncome),
       'sortOrder': serializer.toJson<int>(sortOrder),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -2507,11 +2827,13 @@ class ExpenseCategory extends DataClass implements Insertable<ExpenseCategory> {
     String? name,
     bool? isIncome,
     int? sortOrder,
+    DateTime? updatedAt,
   }) => ExpenseCategory(
     id: id ?? this.id,
     name: name ?? this.name,
     isIncome: isIncome ?? this.isIncome,
     sortOrder: sortOrder ?? this.sortOrder,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   ExpenseCategory copyWithCompanion(ExpenseCategoriesCompanion data) {
     return ExpenseCategory(
@@ -2519,6 +2841,7 @@ class ExpenseCategory extends DataClass implements Insertable<ExpenseCategory> {
       name: data.name.present ? data.name.value : this.name,
       isIncome: data.isIncome.present ? data.isIncome.value : this.isIncome,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -2528,13 +2851,14 @@ class ExpenseCategory extends DataClass implements Insertable<ExpenseCategory> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('isIncome: $isIncome, ')
-          ..write('sortOrder: $sortOrder')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, isIncome, sortOrder);
+  int get hashCode => Object.hash(id, name, isIncome, sortOrder, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2542,7 +2866,8 @@ class ExpenseCategory extends DataClass implements Insertable<ExpenseCategory> {
           other.id == this.id &&
           other.name == this.name &&
           other.isIncome == this.isIncome &&
-          other.sortOrder == this.sortOrder);
+          other.sortOrder == this.sortOrder &&
+          other.updatedAt == this.updatedAt);
 }
 
 class ExpenseCategoriesCompanion extends UpdateCompanion<ExpenseCategory> {
@@ -2550,12 +2875,14 @@ class ExpenseCategoriesCompanion extends UpdateCompanion<ExpenseCategory> {
   final Value<String> name;
   final Value<bool> isIncome;
   final Value<int> sortOrder;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const ExpenseCategoriesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.isIncome = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ExpenseCategoriesCompanion.insert({
@@ -2563,6 +2890,7 @@ class ExpenseCategoriesCompanion extends UpdateCompanion<ExpenseCategory> {
     required String name,
     required bool isIncome,
     required int sortOrder,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -2573,6 +2901,7 @@ class ExpenseCategoriesCompanion extends UpdateCompanion<ExpenseCategory> {
     Expression<String>? name,
     Expression<bool>? isIncome,
     Expression<int>? sortOrder,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2580,6 +2909,7 @@ class ExpenseCategoriesCompanion extends UpdateCompanion<ExpenseCategory> {
       if (name != null) 'name': name,
       if (isIncome != null) 'is_income': isIncome,
       if (sortOrder != null) 'sort_order': sortOrder,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2589,6 +2919,7 @@ class ExpenseCategoriesCompanion extends UpdateCompanion<ExpenseCategory> {
     Value<String>? name,
     Value<bool>? isIncome,
     Value<int>? sortOrder,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return ExpenseCategoriesCompanion(
@@ -2596,6 +2927,7 @@ class ExpenseCategoriesCompanion extends UpdateCompanion<ExpenseCategory> {
       name: name ?? this.name,
       isIncome: isIncome ?? this.isIncome,
       sortOrder: sortOrder ?? this.sortOrder,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2615,6 +2947,9 @@ class ExpenseCategoriesCompanion extends UpdateCompanion<ExpenseCategory> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2628,6 +2963,7 @@ class ExpenseCategoriesCompanion extends UpdateCompanion<ExpenseCategory> {
           ..write('name: $name, ')
           ..write('isIncome: $isIncome, ')
           ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2755,6 +3091,18 @@ class $ExpenseTransactionsTable extends ExpenseTransactions
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2768,6 +3116,7 @@ class $ExpenseTransactionsTable extends ExpenseTransactions
     type,
     iconKey,
     createdAt,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2869,6 +3218,12 @@ class $ExpenseTransactionsTable extends ExpenseTransactions
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -2922,6 +3277,10 @@ class $ExpenseTransactionsTable extends ExpenseTransactions
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -2944,6 +3303,7 @@ class ExpenseTransaction extends DataClass
   final String type;
   final String iconKey;
   final DateTime createdAt;
+  final DateTime updatedAt;
   const ExpenseTransaction({
     required this.id,
     required this.title,
@@ -2956,6 +3316,7 @@ class ExpenseTransaction extends DataClass
     required this.type,
     required this.iconKey,
     required this.createdAt,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2977,6 +3338,7 @@ class ExpenseTransaction extends DataClass
     map['type'] = Variable<String>(type);
     map['icon_key'] = Variable<String>(iconKey);
     map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -2999,6 +3361,7 @@ class ExpenseTransaction extends DataClass
       type: Value(type),
       iconKey: Value(iconKey),
       createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -3019,6 +3382,7 @@ class ExpenseTransaction extends DataClass
       type: serializer.fromJson<String>(json['type']),
       iconKey: serializer.fromJson<String>(json['iconKey']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -3036,6 +3400,7 @@ class ExpenseTransaction extends DataClass
       'type': serializer.toJson<String>(type),
       'iconKey': serializer.toJson<String>(iconKey),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -3051,6 +3416,7 @@ class ExpenseTransaction extends DataClass
     String? type,
     String? iconKey,
     DateTime? createdAt,
+    DateTime? updatedAt,
   }) => ExpenseTransaction(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -3065,6 +3431,7 @@ class ExpenseTransaction extends DataClass
     type: type ?? this.type,
     iconKey: iconKey ?? this.iconKey,
     createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   ExpenseTransaction copyWithCompanion(ExpenseTransactionsCompanion data) {
     return ExpenseTransaction(
@@ -3085,6 +3452,7 @@ class ExpenseTransaction extends DataClass
       type: data.type.present ? data.type.value : this.type,
       iconKey: data.iconKey.present ? data.iconKey.value : this.iconKey,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -3101,7 +3469,8 @@ class ExpenseTransaction extends DataClass
           ..write('amount: $amount, ')
           ..write('type: $type, ')
           ..write('iconKey: $iconKey, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
@@ -3119,6 +3488,7 @@ class ExpenseTransaction extends DataClass
     type,
     iconKey,
     createdAt,
+    updatedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -3134,7 +3504,8 @@ class ExpenseTransaction extends DataClass
           other.amount == this.amount &&
           other.type == this.type &&
           other.iconKey == this.iconKey &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
 }
 
 class ExpenseTransactionsCompanion extends UpdateCompanion<ExpenseTransaction> {
@@ -3149,6 +3520,7 @@ class ExpenseTransactionsCompanion extends UpdateCompanion<ExpenseTransaction> {
   final Value<String> type;
   final Value<String> iconKey;
   final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const ExpenseTransactionsCompanion({
     this.id = const Value.absent(),
@@ -3162,6 +3534,7 @@ class ExpenseTransactionsCompanion extends UpdateCompanion<ExpenseTransaction> {
     this.type = const Value.absent(),
     this.iconKey = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ExpenseTransactionsCompanion.insert({
@@ -3176,6 +3549,7 @@ class ExpenseTransactionsCompanion extends UpdateCompanion<ExpenseTransaction> {
     required String type,
     required String iconKey,
     required DateTime createdAt,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -3197,6 +3571,7 @@ class ExpenseTransactionsCompanion extends UpdateCompanion<ExpenseTransaction> {
     Expression<String>? type,
     Expression<String>? iconKey,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3211,6 +3586,7 @@ class ExpenseTransactionsCompanion extends UpdateCompanion<ExpenseTransaction> {
       if (type != null) 'type': type,
       if (iconKey != null) 'icon_key': iconKey,
       if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3227,6 +3603,7 @@ class ExpenseTransactionsCompanion extends UpdateCompanion<ExpenseTransaction> {
     Value<String>? type,
     Value<String>? iconKey,
     Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return ExpenseTransactionsCompanion(
@@ -3241,6 +3618,7 @@ class ExpenseTransactionsCompanion extends UpdateCompanion<ExpenseTransaction> {
       type: type ?? this.type,
       iconKey: iconKey ?? this.iconKey,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3281,6 +3659,9 @@ class ExpenseTransactionsCompanion extends UpdateCompanion<ExpenseTransaction> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3301,6 +3682,7 @@ class ExpenseTransactionsCompanion extends UpdateCompanion<ExpenseTransaction> {
           ..write('type: $type, ')
           ..write('iconKey: $iconKey, ')
           ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3365,6 +3747,18 @@ class $WorkoutSplitsTable extends WorkoutSplits
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3372,6 +3766,7 @@ class $WorkoutSplitsTable extends WorkoutSplits
     durationMinutes,
     scheduledWeekdaysJson,
     sortOrder,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3426,6 +3821,12 @@ class $WorkoutSplitsTable extends WorkoutSplits
     } else if (isInserting) {
       context.missing(_sortOrderMeta);
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -3455,6 +3856,10 @@ class $WorkoutSplitsTable extends WorkoutSplits
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -3470,12 +3875,14 @@ class WorkoutSplit extends DataClass implements Insertable<WorkoutSplit> {
   final int durationMinutes;
   final String scheduledWeekdaysJson;
   final int sortOrder;
+  final DateTime updatedAt;
   const WorkoutSplit({
     required this.id,
     required this.name,
     required this.durationMinutes,
     required this.scheduledWeekdaysJson,
     required this.sortOrder,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3485,6 +3892,7 @@ class WorkoutSplit extends DataClass implements Insertable<WorkoutSplit> {
     map['duration_minutes'] = Variable<int>(durationMinutes);
     map['scheduled_weekdays_json'] = Variable<String>(scheduledWeekdaysJson);
     map['sort_order'] = Variable<int>(sortOrder);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -3495,6 +3903,7 @@ class WorkoutSplit extends DataClass implements Insertable<WorkoutSplit> {
       durationMinutes: Value(durationMinutes),
       scheduledWeekdaysJson: Value(scheduledWeekdaysJson),
       sortOrder: Value(sortOrder),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -3511,6 +3920,7 @@ class WorkoutSplit extends DataClass implements Insertable<WorkoutSplit> {
         json['scheduledWeekdaysJson'],
       ),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -3522,6 +3932,7 @@ class WorkoutSplit extends DataClass implements Insertable<WorkoutSplit> {
       'durationMinutes': serializer.toJson<int>(durationMinutes),
       'scheduledWeekdaysJson': serializer.toJson<String>(scheduledWeekdaysJson),
       'sortOrder': serializer.toJson<int>(sortOrder),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -3531,12 +3942,14 @@ class WorkoutSplit extends DataClass implements Insertable<WorkoutSplit> {
     int? durationMinutes,
     String? scheduledWeekdaysJson,
     int? sortOrder,
+    DateTime? updatedAt,
   }) => WorkoutSplit(
     id: id ?? this.id,
     name: name ?? this.name,
     durationMinutes: durationMinutes ?? this.durationMinutes,
     scheduledWeekdaysJson: scheduledWeekdaysJson ?? this.scheduledWeekdaysJson,
     sortOrder: sortOrder ?? this.sortOrder,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   WorkoutSplit copyWithCompanion(WorkoutSplitsCompanion data) {
     return WorkoutSplit(
@@ -3549,6 +3962,7 @@ class WorkoutSplit extends DataClass implements Insertable<WorkoutSplit> {
           ? data.scheduledWeekdaysJson.value
           : this.scheduledWeekdaysJson,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -3559,14 +3973,21 @@ class WorkoutSplit extends DataClass implements Insertable<WorkoutSplit> {
           ..write('name: $name, ')
           ..write('durationMinutes: $durationMinutes, ')
           ..write('scheduledWeekdaysJson: $scheduledWeekdaysJson, ')
-          ..write('sortOrder: $sortOrder')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, durationMinutes, scheduledWeekdaysJson, sortOrder);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    durationMinutes,
+    scheduledWeekdaysJson,
+    sortOrder,
+    updatedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3575,7 +3996,8 @@ class WorkoutSplit extends DataClass implements Insertable<WorkoutSplit> {
           other.name == this.name &&
           other.durationMinutes == this.durationMinutes &&
           other.scheduledWeekdaysJson == this.scheduledWeekdaysJson &&
-          other.sortOrder == this.sortOrder);
+          other.sortOrder == this.sortOrder &&
+          other.updatedAt == this.updatedAt);
 }
 
 class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
@@ -3584,6 +4006,7 @@ class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
   final Value<int> durationMinutes;
   final Value<String> scheduledWeekdaysJson;
   final Value<int> sortOrder;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const WorkoutSplitsCompanion({
     this.id = const Value.absent(),
@@ -3591,6 +4014,7 @@ class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
     this.durationMinutes = const Value.absent(),
     this.scheduledWeekdaysJson = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   WorkoutSplitsCompanion.insert({
@@ -3599,6 +4023,7 @@ class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
     this.durationMinutes = const Value.absent(),
     required String scheduledWeekdaysJson,
     required int sortOrder,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -3610,6 +4035,7 @@ class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
     Expression<int>? durationMinutes,
     Expression<String>? scheduledWeekdaysJson,
     Expression<int>? sortOrder,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3619,6 +4045,7 @@ class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
       if (scheduledWeekdaysJson != null)
         'scheduled_weekdays_json': scheduledWeekdaysJson,
       if (sortOrder != null) 'sort_order': sortOrder,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3629,6 +4056,7 @@ class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
     Value<int>? durationMinutes,
     Value<String>? scheduledWeekdaysJson,
     Value<int>? sortOrder,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return WorkoutSplitsCompanion(
@@ -3638,6 +4066,7 @@ class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
       scheduledWeekdaysJson:
           scheduledWeekdaysJson ?? this.scheduledWeekdaysJson,
       sortOrder: sortOrder ?? this.sortOrder,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3662,6 +4091,9 @@ class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3676,6 +4108,7 @@ class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
           ..write('durationMinutes: $durationMinutes, ')
           ..write('scheduledWeekdaysJson: $scheduledWeekdaysJson, ')
           ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3750,6 +4183,18 @@ class $WorkoutExercisesTable extends WorkoutExercises
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3758,6 +4203,7 @@ class $WorkoutExercisesTable extends WorkoutExercises
     target,
     targetType,
     sortOrder,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3816,6 +4262,12 @@ class $WorkoutExercisesTable extends WorkoutExercises
     } else if (isInserting) {
       context.missing(_sortOrderMeta);
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -3849,6 +4301,10 @@ class $WorkoutExercisesTable extends WorkoutExercises
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -3865,6 +4321,7 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
   final String target;
   final String targetType;
   final int sortOrder;
+  final DateTime updatedAt;
   const WorkoutExercise({
     required this.id,
     required this.splitId,
@@ -3872,6 +4329,7 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
     required this.target,
     required this.targetType,
     required this.sortOrder,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3882,6 +4340,7 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
     map['target'] = Variable<String>(target);
     map['target_type'] = Variable<String>(targetType);
     map['sort_order'] = Variable<int>(sortOrder);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -3893,6 +4352,7 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
       target: Value(target),
       targetType: Value(targetType),
       sortOrder: Value(sortOrder),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -3908,6 +4368,7 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
       target: serializer.fromJson<String>(json['target']),
       targetType: serializer.fromJson<String>(json['targetType']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -3920,6 +4381,7 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
       'target': serializer.toJson<String>(target),
       'targetType': serializer.toJson<String>(targetType),
       'sortOrder': serializer.toJson<int>(sortOrder),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -3930,6 +4392,7 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
     String? target,
     String? targetType,
     int? sortOrder,
+    DateTime? updatedAt,
   }) => WorkoutExercise(
     id: id ?? this.id,
     splitId: splitId ?? this.splitId,
@@ -3937,6 +4400,7 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
     target: target ?? this.target,
     targetType: targetType ?? this.targetType,
     sortOrder: sortOrder ?? this.sortOrder,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   WorkoutExercise copyWithCompanion(WorkoutExercisesCompanion data) {
     return WorkoutExercise(
@@ -3948,6 +4412,7 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
           ? data.targetType.value
           : this.targetType,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -3959,14 +4424,15 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
           ..write('name: $name, ')
           ..write('target: $target, ')
           ..write('targetType: $targetType, ')
-          ..write('sortOrder: $sortOrder')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, splitId, name, target, targetType, sortOrder);
+      Object.hash(id, splitId, name, target, targetType, sortOrder, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3976,7 +4442,8 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
           other.name == this.name &&
           other.target == this.target &&
           other.targetType == this.targetType &&
-          other.sortOrder == this.sortOrder);
+          other.sortOrder == this.sortOrder &&
+          other.updatedAt == this.updatedAt);
 }
 
 class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
@@ -3986,6 +4453,7 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
   final Value<String> target;
   final Value<String> targetType;
   final Value<int> sortOrder;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const WorkoutExercisesCompanion({
     this.id = const Value.absent(),
@@ -3994,6 +4462,7 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
     this.target = const Value.absent(),
     this.targetType = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   WorkoutExercisesCompanion.insert({
@@ -4003,6 +4472,7 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
     required String target,
     required String targetType,
     required int sortOrder,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        splitId = Value(splitId),
@@ -4017,6 +4487,7 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
     Expression<String>? target,
     Expression<String>? targetType,
     Expression<int>? sortOrder,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4026,6 +4497,7 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
       if (target != null) 'target': target,
       if (targetType != null) 'target_type': targetType,
       if (sortOrder != null) 'sort_order': sortOrder,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4037,6 +4509,7 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
     Value<String>? target,
     Value<String>? targetType,
     Value<int>? sortOrder,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return WorkoutExercisesCompanion(
@@ -4046,6 +4519,7 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
       target: target ?? this.target,
       targetType: targetType ?? this.targetType,
       sortOrder: sortOrder ?? this.sortOrder,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4071,6 +4545,9 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4086,6 +4563,7 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
           ..write('target: $target, ')
           ..write('targetType: $targetType, ')
           ..write('sortOrder: $sortOrder, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4215,6 +4693,18 @@ class $CompletedWorkoutLogsTable extends CompletedWorkoutLogs
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: Constant(DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -4228,6 +4718,7 @@ class $CompletedWorkoutLogsTable extends CompletedWorkoutLogs
     totalSets,
     totalReps,
     setLogsJson,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4331,6 +4822,12 @@ class $CompletedWorkoutLogsTable extends CompletedWorkoutLogs
         ),
       );
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -4384,6 +4881,10 @@ class $CompletedWorkoutLogsTable extends CompletedWorkoutLogs
         DriftSqlType.string,
         data['${effectivePrefix}set_logs_json'],
       ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -4406,6 +4907,7 @@ class CompletedWorkoutLog extends DataClass
   final int? totalSets;
   final int? totalReps;
   final String? setLogsJson;
+  final DateTime updatedAt;
   const CompletedWorkoutLog({
     required this.id,
     this.splitId,
@@ -4418,6 +4920,7 @@ class CompletedWorkoutLog extends DataClass
     this.totalSets,
     this.totalReps,
     this.setLogsJson,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4443,6 +4946,7 @@ class CompletedWorkoutLog extends DataClass
     if (!nullToAbsent || setLogsJson != null) {
       map['set_logs_json'] = Variable<String>(setLogsJson);
     }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -4469,6 +4973,7 @@ class CompletedWorkoutLog extends DataClass
       setLogsJson: setLogsJson == null && nullToAbsent
           ? const Value.absent()
           : Value(setLogsJson),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -4489,6 +4994,7 @@ class CompletedWorkoutLog extends DataClass
       totalSets: serializer.fromJson<int?>(json['totalSets']),
       totalReps: serializer.fromJson<int?>(json['totalReps']),
       setLogsJson: serializer.fromJson<String?>(json['setLogsJson']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -4506,6 +5012,7 @@ class CompletedWorkoutLog extends DataClass
       'totalSets': serializer.toJson<int?>(totalSets),
       'totalReps': serializer.toJson<int?>(totalReps),
       'setLogsJson': serializer.toJson<String?>(setLogsJson),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -4521,6 +5028,7 @@ class CompletedWorkoutLog extends DataClass
     Value<int?> totalSets = const Value.absent(),
     Value<int?> totalReps = const Value.absent(),
     Value<String?> setLogsJson = const Value.absent(),
+    DateTime? updatedAt,
   }) => CompletedWorkoutLog(
     id: id ?? this.id,
     splitId: splitId.present ? splitId.value : this.splitId,
@@ -4535,6 +5043,7 @@ class CompletedWorkoutLog extends DataClass
     totalSets: totalSets.present ? totalSets.value : this.totalSets,
     totalReps: totalReps.present ? totalReps.value : this.totalReps,
     setLogsJson: setLogsJson.present ? setLogsJson.value : this.setLogsJson,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   CompletedWorkoutLog copyWithCompanion(CompletedWorkoutLogsCompanion data) {
     return CompletedWorkoutLog(
@@ -4559,6 +5068,7 @@ class CompletedWorkoutLog extends DataClass
       setLogsJson: data.setLogsJson.present
           ? data.setLogsJson.value
           : this.setLogsJson,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -4575,7 +5085,8 @@ class CompletedWorkoutLog extends DataClass
           ..write('completedSets: $completedSets, ')
           ..write('totalSets: $totalSets, ')
           ..write('totalReps: $totalReps, ')
-          ..write('setLogsJson: $setLogsJson')
+          ..write('setLogsJson: $setLogsJson, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
@@ -4593,6 +5104,7 @@ class CompletedWorkoutLog extends DataClass
     totalSets,
     totalReps,
     setLogsJson,
+    updatedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -4608,7 +5120,8 @@ class CompletedWorkoutLog extends DataClass
           other.completedSets == this.completedSets &&
           other.totalSets == this.totalSets &&
           other.totalReps == this.totalReps &&
-          other.setLogsJson == this.setLogsJson);
+          other.setLogsJson == this.setLogsJson &&
+          other.updatedAt == this.updatedAt);
 }
 
 class CompletedWorkoutLogsCompanion
@@ -4624,6 +5137,7 @@ class CompletedWorkoutLogsCompanion
   final Value<int?> totalSets;
   final Value<int?> totalReps;
   final Value<String?> setLogsJson;
+  final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const CompletedWorkoutLogsCompanion({
     this.id = const Value.absent(),
@@ -4637,6 +5151,7 @@ class CompletedWorkoutLogsCompanion
     this.totalSets = const Value.absent(),
     this.totalReps = const Value.absent(),
     this.setLogsJson = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CompletedWorkoutLogsCompanion.insert({
@@ -4651,6 +5166,7 @@ class CompletedWorkoutLogsCompanion
     this.totalSets = const Value.absent(),
     this.totalReps = const Value.absent(),
     this.setLogsJson = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        splitName = Value(splitName),
@@ -4670,6 +5186,7 @@ class CompletedWorkoutLogsCompanion
     Expression<int>? totalSets,
     Expression<int>? totalReps,
     Expression<String>? setLogsJson,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4684,6 +5201,7 @@ class CompletedWorkoutLogsCompanion
       if (totalSets != null) 'total_sets': totalSets,
       if (totalReps != null) 'total_reps': totalReps,
       if (setLogsJson != null) 'set_logs_json': setLogsJson,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4700,6 +5218,7 @@ class CompletedWorkoutLogsCompanion
     Value<int?>? totalSets,
     Value<int?>? totalReps,
     Value<String?>? setLogsJson,
+    Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
     return CompletedWorkoutLogsCompanion(
@@ -4714,6 +5233,7 @@ class CompletedWorkoutLogsCompanion
       totalSets: totalSets ?? this.totalSets,
       totalReps: totalReps ?? this.totalReps,
       setLogsJson: setLogsJson ?? this.setLogsJson,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4754,6 +5274,9 @@ class CompletedWorkoutLogsCompanion
     if (setLogsJson.present) {
       map['set_logs_json'] = Variable<String>(setLogsJson.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4774,6 +5297,278 @@ class CompletedWorkoutLogsCompanion
           ..write('totalSets: $totalSets, ')
           ..write('totalReps: $totalReps, ')
           ..write('setLogsJson: $setLogsJson, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncTombstonesTable extends SyncTombstones
+    with TableInfo<$SyncTombstonesTable, SyncTombstone> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncTombstonesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityIdMeta = const VerificationMeta(
+    'entityId',
+  );
+  @override
+  late final GeneratedColumn<String> entityId = GeneratedColumn<String>(
+    'entity_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [entityType, entityId, deletedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_tombstones';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncTombstone> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityTypeMeta);
+    }
+    if (data.containsKey('entity_id')) {
+      context.handle(
+        _entityIdMeta,
+        entityId.isAcceptableOrUnknown(data['entity_id']!, _entityIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityIdMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deletedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {entityType, entityId};
+  @override
+  SyncTombstone map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncTombstone(
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      entityId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_id'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncTombstonesTable createAlias(String alias) {
+    return $SyncTombstonesTable(attachedDatabase, alias);
+  }
+}
+
+class SyncTombstone extends DataClass implements Insertable<SyncTombstone> {
+  final String entityType;
+  final String entityId;
+  final DateTime deletedAt;
+  const SyncTombstone({
+    required this.entityType,
+    required this.entityId,
+    required this.deletedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['entity_type'] = Variable<String>(entityType);
+    map['entity_id'] = Variable<String>(entityId);
+    map['deleted_at'] = Variable<DateTime>(deletedAt);
+    return map;
+  }
+
+  SyncTombstonesCompanion toCompanion(bool nullToAbsent) {
+    return SyncTombstonesCompanion(
+      entityType: Value(entityType),
+      entityId: Value(entityId),
+      deletedAt: Value(deletedAt),
+    );
+  }
+
+  factory SyncTombstone.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncTombstone(
+      entityType: serializer.fromJson<String>(json['entityType']),
+      entityId: serializer.fromJson<String>(json['entityId']),
+      deletedAt: serializer.fromJson<DateTime>(json['deletedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'entityType': serializer.toJson<String>(entityType),
+      'entityId': serializer.toJson<String>(entityId),
+      'deletedAt': serializer.toJson<DateTime>(deletedAt),
+    };
+  }
+
+  SyncTombstone copyWith({
+    String? entityType,
+    String? entityId,
+    DateTime? deletedAt,
+  }) => SyncTombstone(
+    entityType: entityType ?? this.entityType,
+    entityId: entityId ?? this.entityId,
+    deletedAt: deletedAt ?? this.deletedAt,
+  );
+  SyncTombstone copyWithCompanion(SyncTombstonesCompanion data) {
+    return SyncTombstone(
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      entityId: data.entityId.present ? data.entityId.value : this.entityId,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncTombstone(')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('deletedAt: $deletedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(entityType, entityId, deletedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncTombstone &&
+          other.entityType == this.entityType &&
+          other.entityId == this.entityId &&
+          other.deletedAt == this.deletedAt);
+}
+
+class SyncTombstonesCompanion extends UpdateCompanion<SyncTombstone> {
+  final Value<String> entityType;
+  final Value<String> entityId;
+  final Value<DateTime> deletedAt;
+  final Value<int> rowid;
+  const SyncTombstonesCompanion({
+    this.entityType = const Value.absent(),
+    this.entityId = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncTombstonesCompanion.insert({
+    required String entityType,
+    required String entityId,
+    required DateTime deletedAt,
+    this.rowid = const Value.absent(),
+  }) : entityType = Value(entityType),
+       entityId = Value(entityId),
+       deletedAt = Value(deletedAt);
+  static Insertable<SyncTombstone> custom({
+    Expression<String>? entityType,
+    Expression<String>? entityId,
+    Expression<DateTime>? deletedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (entityType != null) 'entity_type': entityType,
+      if (entityId != null) 'entity_id': entityId,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncTombstonesCompanion copyWith({
+    Value<String>? entityType,
+    Value<String>? entityId,
+    Value<DateTime>? deletedAt,
+    Value<int>? rowid,
+  }) {
+    return SyncTombstonesCompanion(
+      entityType: entityType ?? this.entityType,
+      entityId: entityId ?? this.entityId,
+      deletedAt: deletedAt ?? this.deletedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (entityId.present) {
+      map['entity_id'] = Variable<String>(entityId.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncTombstonesCompanion(')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('deletedAt: $deletedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4803,6 +5598,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $CompletedWorkoutLogsTable completedWorkoutLogs =
       $CompletedWorkoutLogsTable(this);
+  late final $SyncTombstonesTable syncTombstones = $SyncTombstonesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4819,6 +5615,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     workoutSplits,
     workoutExercises,
     completedWorkoutLogs,
+    syncTombstones,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -4858,6 +5655,7 @@ typedef $$RoutineProfilesTableCreateCompanionBuilder =
       required String id,
       required String name,
       required int sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$RoutineProfilesTableUpdateCompanionBuilder =
@@ -4865,6 +5663,7 @@ typedef $$RoutineProfilesTableUpdateCompanionBuilder =
       Value<String> id,
       Value<String> name,
       Value<int> sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -4923,6 +5722,11 @@ class $$RoutineProfilesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
   Expression<bool> routineBlocksRefs(
     Expression<bool> Function($$RoutineBlocksTableFilterComposer f) f,
   ) {
@@ -4972,6 +5776,11 @@ class $$RoutineProfilesTableOrderingComposer
     column: $table.sortOrder,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$RoutineProfilesTableAnnotationComposer
@@ -4991,6 +5800,9 @@ class $$RoutineProfilesTableAnnotationComposer
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
   Expression<T> routineBlocksRefs<T extends Object>(
     Expression<T> Function($$RoutineBlocksTableAnnotationComposer a) f,
@@ -5051,11 +5863,13 @@ class $$RoutineProfilesTableTableManager
                 Value<String> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RoutineProfilesCompanion(
                 id: id,
                 name: name,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5063,11 +5877,13 @@ class $$RoutineProfilesTableTableManager
                 required String id,
                 required String name,
                 required int sortOrder,
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RoutineProfilesCompanion.insert(
                 id: id,
                 name: name,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5138,6 +5954,7 @@ typedef $$RoutineBlocksTableCreateCompanionBuilder =
       required int durationMinutes,
       Value<bool> isCompleted,
       Value<bool> isUpNext,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$RoutineBlocksTableUpdateCompanionBuilder =
@@ -5150,6 +5967,7 @@ typedef $$RoutineBlocksTableUpdateCompanionBuilder =
       Value<int> durationMinutes,
       Value<bool> isCompleted,
       Value<bool> isUpNext,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -5225,6 +6043,11 @@ class $$RoutineBlocksTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$RoutineProfilesTableFilterComposer get profileId {
     final $$RoutineProfilesTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -5293,6 +6116,11 @@ class $$RoutineBlocksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$RoutineProfilesTableOrderingComposer get profileId {
     final $$RoutineProfilesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -5352,6 +6180,9 @@ class $$RoutineBlocksTableAnnotationComposer
 
   GeneratedColumn<bool> get isUpNext =>
       $composableBuilder(column: $table.isUpNext, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
   $$RoutineProfilesTableAnnotationComposer get profileId {
     final $$RoutineProfilesTableAnnotationComposer composer = $composerBuilder(
@@ -5413,6 +6244,7 @@ class $$RoutineBlocksTableTableManager
                 Value<int> durationMinutes = const Value.absent(),
                 Value<bool> isCompleted = const Value.absent(),
                 Value<bool> isUpNext = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RoutineBlocksCompanion(
                 id: id,
@@ -5423,6 +6255,7 @@ class $$RoutineBlocksTableTableManager
                 durationMinutes: durationMinutes,
                 isCompleted: isCompleted,
                 isUpNext: isUpNext,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5435,6 +6268,7 @@ class $$RoutineBlocksTableTableManager
                 required int durationMinutes,
                 Value<bool> isCompleted = const Value.absent(),
                 Value<bool> isUpNext = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RoutineBlocksCompanion.insert(
                 id: id,
@@ -5445,6 +6279,7 @@ class $$RoutineBlocksTableTableManager
                 durationMinutes: durationMinutes,
                 isCompleted: isCompleted,
                 isUpNext: isUpNext,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5522,6 +6357,7 @@ typedef $$TodosTableCreateCompanionBuilder =
       Value<DateTime?> reminderAt,
       required int sortOrder,
       required DateTime createdAt,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$TodosTableUpdateCompanionBuilder =
@@ -5532,6 +6368,7 @@ typedef $$TodosTableUpdateCompanionBuilder =
       Value<DateTime?> reminderAt,
       Value<int> sortOrder,
       Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -5570,6 +6407,11 @@ class $$TodosTableFilterComposer extends Composer<_$AppDatabase, $TodosTable> {
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5612,6 +6454,11 @@ class $$TodosTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TodosTableAnnotationComposer
@@ -5644,6 +6491,9 @@ class $$TodosTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
 
 class $$TodosTableTableManager
@@ -5680,6 +6530,7 @@ class $$TodosTableTableManager
                 Value<DateTime?> reminderAt = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TodosCompanion(
                 id: id,
@@ -5688,6 +6539,7 @@ class $$TodosTableTableManager
                 reminderAt: reminderAt,
                 sortOrder: sortOrder,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5698,6 +6550,7 @@ class $$TodosTableTableManager
                 Value<DateTime?> reminderAt = const Value.absent(),
                 required int sortOrder,
                 required DateTime createdAt,
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TodosCompanion.insert(
                 id: id,
@@ -5706,6 +6559,7 @@ class $$TodosTableTableManager
                 reminderAt: reminderAt,
                 sortOrder: sortOrder,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5738,6 +6592,7 @@ typedef $$PomodoroSessionsTableCreateCompanionBuilder =
       required DateTime completedAt,
       required String linkedTaskTitle,
       required String linkedTaskType,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$PomodoroSessionsTableUpdateCompanionBuilder =
@@ -5748,6 +6603,7 @@ typedef $$PomodoroSessionsTableUpdateCompanionBuilder =
       Value<DateTime> completedAt,
       Value<String> linkedTaskTitle,
       Value<String> linkedTaskType,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -5787,6 +6643,11 @@ class $$PomodoroSessionsTableFilterComposer
 
   ColumnFilters<String> get linkedTaskType => $composableBuilder(
     column: $table.linkedTaskType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5829,6 +6690,11 @@ class $$PomodoroSessionsTableOrderingComposer
     column: $table.linkedTaskType,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$PomodoroSessionsTableAnnotationComposer
@@ -5865,6 +6731,9 @@ class $$PomodoroSessionsTableAnnotationComposer
     column: $table.linkedTaskType,
     builder: (column) => column,
   );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
 
 class $$PomodoroSessionsTableTableManager
@@ -5910,6 +6779,7 @@ class $$PomodoroSessionsTableTableManager
                 Value<DateTime> completedAt = const Value.absent(),
                 Value<String> linkedTaskTitle = const Value.absent(),
                 Value<String> linkedTaskType = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PomodoroSessionsCompanion(
                 id: id,
@@ -5918,6 +6788,7 @@ class $$PomodoroSessionsTableTableManager
                 completedAt: completedAt,
                 linkedTaskTitle: linkedTaskTitle,
                 linkedTaskType: linkedTaskType,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5928,6 +6799,7 @@ class $$PomodoroSessionsTableTableManager
                 required DateTime completedAt,
                 required String linkedTaskTitle,
                 required String linkedTaskType,
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PomodoroSessionsCompanion.insert(
                 id: id,
@@ -5936,6 +6808,7 @@ class $$PomodoroSessionsTableTableManager
                 completedAt: completedAt,
                 linkedTaskTitle: linkedTaskTitle,
                 linkedTaskType: linkedTaskType,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5969,6 +6842,7 @@ typedef $$AccountsTableCreateCompanionBuilder =
       required String name,
       required double balance,
       required int sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$AccountsTableUpdateCompanionBuilder =
@@ -5977,6 +6851,7 @@ typedef $$AccountsTableUpdateCompanionBuilder =
       Value<String> name,
       Value<double> balance,
       Value<int> sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -6006,6 +6881,11 @@ class $$AccountsTableFilterComposer
 
   ColumnFilters<int> get sortOrder => $composableBuilder(
     column: $table.sortOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6038,6 +6918,11 @@ class $$AccountsTableOrderingComposer
     column: $table.sortOrder,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$AccountsTableAnnotationComposer
@@ -6060,6 +6945,9 @@ class $$AccountsTableAnnotationComposer
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
 
 class $$AccountsTableTableManager
@@ -6094,12 +6982,14 @@ class $$AccountsTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<double> balance = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AccountsCompanion(
                 id: id,
                 name: name,
                 balance: balance,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6108,12 +6998,14 @@ class $$AccountsTableTableManager
                 required String name,
                 required double balance,
                 required int sortOrder,
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AccountsCompanion.insert(
                 id: id,
                 name: name,
                 balance: balance,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -6145,6 +7037,7 @@ typedef $$BudgetsTableCreateCompanionBuilder =
       required double limitAmount,
       Value<String?> categoryFilter,
       required int sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$BudgetsTableUpdateCompanionBuilder =
@@ -6154,6 +7047,7 @@ typedef $$BudgetsTableUpdateCompanionBuilder =
       Value<double> limitAmount,
       Value<String?> categoryFilter,
       Value<int> sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -6188,6 +7082,11 @@ class $$BudgetsTableFilterComposer
 
   ColumnFilters<int> get sortOrder => $composableBuilder(
     column: $table.sortOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6225,6 +7124,11 @@ class $$BudgetsTableOrderingComposer
     column: $table.sortOrder,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BudgetsTableAnnotationComposer
@@ -6254,6 +7158,9 @@ class $$BudgetsTableAnnotationComposer
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
 
 class $$BudgetsTableTableManager
@@ -6289,6 +7196,7 @@ class $$BudgetsTableTableManager
                 Value<double> limitAmount = const Value.absent(),
                 Value<String?> categoryFilter = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BudgetsCompanion(
                 id: id,
@@ -6296,6 +7204,7 @@ class $$BudgetsTableTableManager
                 limitAmount: limitAmount,
                 categoryFilter: categoryFilter,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6305,6 +7214,7 @@ class $$BudgetsTableTableManager
                 required double limitAmount,
                 Value<String?> categoryFilter = const Value.absent(),
                 required int sortOrder,
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BudgetsCompanion.insert(
                 id: id,
@@ -6312,6 +7222,7 @@ class $$BudgetsTableTableManager
                 limitAmount: limitAmount,
                 categoryFilter: categoryFilter,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -6342,6 +7253,7 @@ typedef $$ExpenseCategoriesTableCreateCompanionBuilder =
       required String name,
       required bool isIncome,
       required int sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$ExpenseCategoriesTableUpdateCompanionBuilder =
@@ -6350,6 +7262,7 @@ typedef $$ExpenseCategoriesTableUpdateCompanionBuilder =
       Value<String> name,
       Value<bool> isIncome,
       Value<int> sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -6379,6 +7292,11 @@ class $$ExpenseCategoriesTableFilterComposer
 
   ColumnFilters<int> get sortOrder => $composableBuilder(
     column: $table.sortOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6411,6 +7329,11 @@ class $$ExpenseCategoriesTableOrderingComposer
     column: $table.sortOrder,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ExpenseCategoriesTableAnnotationComposer
@@ -6433,6 +7356,9 @@ class $$ExpenseCategoriesTableAnnotationComposer
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
 
 class $$ExpenseCategoriesTableTableManager
@@ -6479,12 +7405,14 @@ class $$ExpenseCategoriesTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<bool> isIncome = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExpenseCategoriesCompanion(
                 id: id,
                 name: name,
                 isIncome: isIncome,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6493,12 +7421,14 @@ class $$ExpenseCategoriesTableTableManager
                 required String name,
                 required bool isIncome,
                 required int sortOrder,
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExpenseCategoriesCompanion.insert(
                 id: id,
                 name: name,
                 isIncome: isIncome,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -6539,6 +7469,7 @@ typedef $$ExpenseTransactionsTableCreateCompanionBuilder =
       required String type,
       required String iconKey,
       required DateTime createdAt,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$ExpenseTransactionsTableUpdateCompanionBuilder =
@@ -6554,6 +7485,7 @@ typedef $$ExpenseTransactionsTableUpdateCompanionBuilder =
       Value<String> type,
       Value<String> iconKey,
       Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -6666,6 +7598,11 @@ class $$ExpenseTransactionsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$AccountsTableFilterComposer get accountId {
     final $$AccountsTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -6767,6 +7704,11 @@ class $$ExpenseTransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$AccountsTableOrderingComposer get accountId {
     final $$AccountsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -6853,6 +7795,9 @@ class $$ExpenseTransactionsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
   $$AccountsTableAnnotationComposer get accountId {
     final $$AccountsTableAnnotationComposer composer = $composerBuilder(
@@ -6948,6 +7893,7 @@ class $$ExpenseTransactionsTableTableManager
                 Value<String> type = const Value.absent(),
                 Value<String> iconKey = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExpenseTransactionsCompanion(
                 id: id,
@@ -6961,6 +7907,7 @@ class $$ExpenseTransactionsTableTableManager
                 type: type,
                 iconKey: iconKey,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6976,6 +7923,7 @@ class $$ExpenseTransactionsTableTableManager
                 required String type,
                 required String iconKey,
                 required DateTime createdAt,
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExpenseTransactionsCompanion.insert(
                 id: id,
@@ -6989,6 +7937,7 @@ class $$ExpenseTransactionsTableTableManager
                 type: type,
                 iconKey: iconKey,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -7082,6 +8031,7 @@ typedef $$WorkoutSplitsTableCreateCompanionBuilder =
       Value<int> durationMinutes,
       required String scheduledWeekdaysJson,
       required int sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$WorkoutSplitsTableUpdateCompanionBuilder =
@@ -7091,6 +8041,7 @@ typedef $$WorkoutSplitsTableUpdateCompanionBuilder =
       Value<int> durationMinutes,
       Value<String> scheduledWeekdaysJson,
       Value<int> sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -7160,6 +8111,11 @@ class $$WorkoutSplitsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
   Expression<bool> workoutExercisesRefs(
     Expression<bool> Function($$WorkoutExercisesTableFilterComposer f) f,
   ) {
@@ -7219,6 +8175,11 @@ class $$WorkoutSplitsTableOrderingComposer
     column: $table.sortOrder,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$WorkoutSplitsTableAnnotationComposer
@@ -7248,6 +8209,9 @@ class $$WorkoutSplitsTableAnnotationComposer
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
   Expression<T> workoutExercisesRefs<T extends Object>(
     Expression<T> Function($$WorkoutExercisesTableAnnotationComposer a) f,
@@ -7308,6 +8272,7 @@ class $$WorkoutSplitsTableTableManager
                 Value<int> durationMinutes = const Value.absent(),
                 Value<String> scheduledWeekdaysJson = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WorkoutSplitsCompanion(
                 id: id,
@@ -7315,6 +8280,7 @@ class $$WorkoutSplitsTableTableManager
                 durationMinutes: durationMinutes,
                 scheduledWeekdaysJson: scheduledWeekdaysJson,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7324,6 +8290,7 @@ class $$WorkoutSplitsTableTableManager
                 Value<int> durationMinutes = const Value.absent(),
                 required String scheduledWeekdaysJson,
                 required int sortOrder,
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WorkoutSplitsCompanion.insert(
                 id: id,
@@ -7331,6 +8298,7 @@ class $$WorkoutSplitsTableTableManager
                 durationMinutes: durationMinutes,
                 scheduledWeekdaysJson: scheduledWeekdaysJson,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -7399,6 +8367,7 @@ typedef $$WorkoutExercisesTableCreateCompanionBuilder =
       required String target,
       required String targetType,
       required int sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$WorkoutExercisesTableUpdateCompanionBuilder =
@@ -7409,6 +8378,7 @@ typedef $$WorkoutExercisesTableUpdateCompanionBuilder =
       Value<String> target,
       Value<String> targetType,
       Value<int> sortOrder,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -7475,6 +8445,11 @@ class $$WorkoutExercisesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$WorkoutSplitsTableFilterComposer get splitId {
     final $$WorkoutSplitsTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -7533,6 +8508,11 @@ class $$WorkoutExercisesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$WorkoutSplitsTableOrderingComposer get splitId {
     final $$WorkoutSplitsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -7582,6 +8562,9 @@ class $$WorkoutExercisesTableAnnotationComposer
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
   $$WorkoutSplitsTableAnnotationComposer get splitId {
     final $$WorkoutSplitsTableAnnotationComposer composer = $composerBuilder(
@@ -7643,6 +8626,7 @@ class $$WorkoutExercisesTableTableManager
                 Value<String> target = const Value.absent(),
                 Value<String> targetType = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WorkoutExercisesCompanion(
                 id: id,
@@ -7651,6 +8635,7 @@ class $$WorkoutExercisesTableTableManager
                 target: target,
                 targetType: targetType,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7661,6 +8646,7 @@ class $$WorkoutExercisesTableTableManager
                 required String target,
                 required String targetType,
                 required int sortOrder,
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WorkoutExercisesCompanion.insert(
                 id: id,
@@ -7669,6 +8655,7 @@ class $$WorkoutExercisesTableTableManager
                 target: target,
                 targetType: targetType,
                 sortOrder: sortOrder,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -7753,6 +8740,7 @@ typedef $$CompletedWorkoutLogsTableCreateCompanionBuilder =
       Value<int?> totalSets,
       Value<int?> totalReps,
       Value<String?> setLogsJson,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 typedef $$CompletedWorkoutLogsTableUpdateCompanionBuilder =
@@ -7768,6 +8756,7 @@ typedef $$CompletedWorkoutLogsTableUpdateCompanionBuilder =
       Value<int?> totalSets,
       Value<int?> totalReps,
       Value<String?> setLogsJson,
+      Value<DateTime> updatedAt,
       Value<int> rowid,
     });
 
@@ -7832,6 +8821,11 @@ class $$CompletedWorkoutLogsTableFilterComposer
 
   ColumnFilters<String> get setLogsJson => $composableBuilder(
     column: $table.setLogsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -7899,6 +8893,11 @@ class $$CompletedWorkoutLogsTableOrderingComposer
     column: $table.setLogsJson,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CompletedWorkoutLogsTableAnnotationComposer
@@ -7952,6 +8951,9 @@ class $$CompletedWorkoutLogsTableAnnotationComposer
     column: $table.setLogsJson,
     builder: (column) => column,
   );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
 
 class $$CompletedWorkoutLogsTableTableManager
@@ -8008,6 +9010,7 @@ class $$CompletedWorkoutLogsTableTableManager
                 Value<int?> totalSets = const Value.absent(),
                 Value<int?> totalReps = const Value.absent(),
                 Value<String?> setLogsJson = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CompletedWorkoutLogsCompanion(
                 id: id,
@@ -8021,6 +9024,7 @@ class $$CompletedWorkoutLogsTableTableManager
                 totalSets: totalSets,
                 totalReps: totalReps,
                 setLogsJson: setLogsJson,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -8036,6 +9040,7 @@ class $$CompletedWorkoutLogsTableTableManager
                 Value<int?> totalSets = const Value.absent(),
                 Value<int?> totalReps = const Value.absent(),
                 Value<String?> setLogsJson = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CompletedWorkoutLogsCompanion.insert(
                 id: id,
@@ -8049,6 +9054,7 @@ class $$CompletedWorkoutLogsTableTableManager
                 totalSets: totalSets,
                 totalReps: totalReps,
                 setLogsJson: setLogsJson,
+                updatedAt: updatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -8080,6 +9086,172 @@ typedef $$CompletedWorkoutLogsTableProcessedTableManager =
       CompletedWorkoutLog,
       PrefetchHooks Function()
     >;
+typedef $$SyncTombstonesTableCreateCompanionBuilder =
+    SyncTombstonesCompanion Function({
+      required String entityType,
+      required String entityId,
+      required DateTime deletedAt,
+      Value<int> rowid,
+    });
+typedef $$SyncTombstonesTableUpdateCompanionBuilder =
+    SyncTombstonesCompanion Function({
+      Value<String> entityType,
+      Value<String> entityId,
+      Value<DateTime> deletedAt,
+      Value<int> rowid,
+    });
+
+class $$SyncTombstonesTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncTombstonesTable> {
+  $$SyncTombstonesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncTombstonesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncTombstonesTable> {
+  $$SyncTombstonesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncTombstonesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncTombstonesTable> {
+  $$SyncTombstonesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityId =>
+      $composableBuilder(column: $table.entityId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+}
+
+class $$SyncTombstonesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncTombstonesTable,
+          SyncTombstone,
+          $$SyncTombstonesTableFilterComposer,
+          $$SyncTombstonesTableOrderingComposer,
+          $$SyncTombstonesTableAnnotationComposer,
+          $$SyncTombstonesTableCreateCompanionBuilder,
+          $$SyncTombstonesTableUpdateCompanionBuilder,
+          (
+            SyncTombstone,
+            BaseReferences<_$AppDatabase, $SyncTombstonesTable, SyncTombstone>,
+          ),
+          SyncTombstone,
+          PrefetchHooks Function()
+        > {
+  $$SyncTombstonesTableTableManager(
+    _$AppDatabase db,
+    $SyncTombstonesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncTombstonesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncTombstonesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncTombstonesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> entityType = const Value.absent(),
+                Value<String> entityId = const Value.absent(),
+                Value<DateTime> deletedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncTombstonesCompanion(
+                entityType: entityType,
+                entityId: entityId,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String entityType,
+                required String entityId,
+                required DateTime deletedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SyncTombstonesCompanion.insert(
+                entityType: entityType,
+                entityId: entityId,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncTombstonesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncTombstonesTable,
+      SyncTombstone,
+      $$SyncTombstonesTableFilterComposer,
+      $$SyncTombstonesTableOrderingComposer,
+      $$SyncTombstonesTableAnnotationComposer,
+      $$SyncTombstonesTableCreateCompanionBuilder,
+      $$SyncTombstonesTableUpdateCompanionBuilder,
+      (
+        SyncTombstone,
+        BaseReferences<_$AppDatabase, $SyncTombstonesTable, SyncTombstone>,
+      ),
+      SyncTombstone,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -8106,4 +9278,6 @@ class $AppDatabaseManager {
       $$WorkoutExercisesTableTableManager(_db, _db.workoutExercises);
   $$CompletedWorkoutLogsTableTableManager get completedWorkoutLogs =>
       $$CompletedWorkoutLogsTableTableManager(_db, _db.completedWorkoutLogs);
+  $$SyncTombstonesTableTableManager get syncTombstones =>
+      $$SyncTombstonesTableTableManager(_db, _db.syncTombstones);
 }

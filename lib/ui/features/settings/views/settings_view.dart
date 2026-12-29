@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/services/google_drive_auth_service.dart';
 import '../../../../data/services/platform_services.dart';
+import '../../../../domain/models/app_settings.dart';
 import '../../../core/motion/app_motion.dart';
 import '../../../core/platform/backup_file_channel.dart';
 import '../../../core/theme/app_themes.dart';
@@ -15,6 +18,7 @@ import '../../../core/widgets/homebase_card.dart';
 import '../../../core/widgets/homebase_switch.dart';
 import '../../myday/view_models/myday_view_model.dart';
 import '../../pomodoro/view_models/pomodoro_view_model.dart';
+import '../../sync/google_drive_sync_controller.dart';
 import '../view_models/settings_view_model.dart';
 
 class SettingsView extends StatelessWidget {
@@ -23,6 +27,7 @@ class SettingsView extends StatelessWidget {
     required this.viewModel,
     required this.myDayViewModel,
     required this.pomodoroViewModel,
+    this.syncController,
     this.notificationService,
     this.dndService,
     this.calendarService,
@@ -31,11 +36,13 @@ class SettingsView extends StatelessWidget {
     required this.onImportBackup,
     required this.onResetAll,
     this.entranceEpoch = 0,
+    this.showDesktopSettingsOverride,
   });
 
   final SettingsViewModel viewModel;
   final MyDayViewModel myDayViewModel;
   final PomodoroViewModel pomodoroViewModel;
+  final GoogleDriveSyncController? syncController;
   final NotificationService? notificationService;
   final DndService? dndService;
   final CalendarService? calendarService;
@@ -44,6 +51,7 @@ class SettingsView extends StatelessWidget {
   final Future<void> Function(String json) onImportBackup;
   final Future<void> Function() onResetAll;
   final int entranceEpoch;
+  final bool? showDesktopSettingsOverride;
 
   Future<void> _pickChimeSound(BuildContext context) async {
     final service = chimeService;
@@ -680,6 +688,53 @@ class SettingsView extends StatelessWidget {
     }
   }
 
+  Future<void> _handleConnectDrive(BuildContext context) async {
+    final controller = syncController;
+    if (controller == null) return;
+    try {
+      await controller.connect();
+    } on GoogleDriveConfigException catch (e) {
+      if (!context.mounted) return;
+      await showHomeBaseDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          final colors = dialogContext.colors;
+          return AlertDialog(
+            backgroundColor: colors.surfaceContainerLowest,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+              side: BorderSide(color: colors.outlineVariant),
+            ),
+            title: Text(
+              'Google Drive Setup Needed',
+              style: HomeBaseTypography.titleLg(color: colors.onSurface),
+            ),
+            content: Text(
+              '${e.message}\n\nFollow the instructions in docs/GOOGLE_DRIVE_SYNC_SETUP.md to configure your OAuth Client IDs.',
+              style: HomeBaseTypography.bodyMd(color: colors.onSurfaceVariant),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          );
+        },
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('Could not connect to Google Drive: $e'),
+          ),
+        );
+    }
+  }
+
   Future<void> _confirmReset(BuildContext context) async {
     final confirmed = await showHomeBaseDialog<bool>(
       context: context,
@@ -1251,9 +1306,35 @@ class SettingsView extends StatelessWidget {
                     ),
                     const SizedBox(height: AppTokens.sectionGap),
 
-                    // Backup & Reset Row
+                    // Cloud Sync (Google Drive)
                     HomeBaseStaggeredEntrance(
                       index: 3,
+                      epoch: entranceEpoch,
+                      child: _CloudSyncCard(
+                        syncController: syncController,
+                        onConnect: () => _handleConnectDrive(context),
+                      ),
+                    ),
+                    const SizedBox(height: AppTokens.sectionGap),
+
+                    if (showDesktopSettingsOverride ??
+                        (!kIsWeb &&
+                            defaultTargetPlatform == TargetPlatform.macOS)) ...[
+                      HomeBaseStaggeredEntrance(
+                        index: 4,
+                        epoch: entranceEpoch,
+                        child: _DesktopMenuBarCard(
+                          settings: settings,
+                          onToggleMenuBar: viewModel.setMenuBarIconEnabled,
+                          onSelectLaunchBehavior: viewModel.setLaunchBehavior,
+                        ),
+                      ),
+                      const SizedBox(height: AppTokens.sectionGap),
+                    ],
+
+                    // Backup & Reset Row
+                    HomeBaseStaggeredEntrance(
+                      index: 5,
                       epoch: entranceEpoch,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1527,5 +1608,432 @@ class _SwatchCircle extends StatelessWidget {
         border: Border.all(color: colors.outlineVariant, width: 1),
       ),
     );
+  }
+}
+
+class _CloudSyncCard extends StatelessWidget {
+  const _CloudSyncCard({
+    required this.syncController,
+    required this.onConnect,
+  });
+
+  final GoogleDriveSyncController? syncController;
+  final VoidCallback onConnect;
+
+  String _formatSyncStatus(DateTime? lastSyncedAt) {
+    if (lastSyncedAt == null) return 'Connected · Ready to sync';
+    final diff = DateTime.now().toUtc().difference(lastSyncedAt.toUtc());
+    if (diff.inMinutes < 1) return 'Synced just now';
+    if (diff.inHours < 1) return 'Synced ${diff.inMinutes}m ago';
+    if (diff.inDays < 1) return 'Synced ${diff.inHours}h ago';
+    return 'Synced ${diff.inDays}d ago';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final hb = context.hbColors;
+    final controller = syncController;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'CLOUD SYNC',
+          style: HomeBaseTypography.labelMd(
+            color: colors.onSurfaceVariant,
+          ).copyWith(letterSpacing: 0.8),
+        ),
+        const SizedBox(height: 10),
+        ListenableBuilder(
+          listenable: controller ?? Listenable.merge(const []),
+          builder: (context, _) {
+            final isConnected = controller?.isConnected ?? false;
+            final isSyncing = controller?.isSyncing ?? false;
+            final isError = controller?.state == GoogleDriveSyncState.error;
+            final email = controller?.account?.email;
+
+            final String subtitle;
+            final Color subtitleColor;
+            if (controller == null) {
+              subtitle = 'Google Drive sync is unavailable';
+              subtitleColor = colors.onSurfaceVariant;
+            } else if (!isConnected) {
+              subtitle =
+                  'Not connected · Sync routines, tasks, timers, expenses & workouts';
+              subtitleColor = colors.onSurfaceVariant;
+            } else if (isSyncing) {
+              subtitle = 'Syncing ${email ?? 'Google Drive'}…';
+              subtitleColor = colors.primary;
+            } else if (isError) {
+              subtitle = controller.lastError ?? 'Sync failed';
+              subtitleColor = colors.error;
+            } else {
+              final status = _formatSyncStatus(controller.lastSyncedAt);
+              subtitle = email != null ? '$email · $status' : status;
+              subtitleColor = colors.primary;
+            }
+
+            return HomeBaseCard(
+              key: const Key('google-drive-sync-row'),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: isConnected
+                              ? hb.surfaceVariantTint
+                              : colors.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(
+                            AppTokens.radiusMd,
+                          ),
+                          border: Border.all(color: colors.outlineVariant),
+                        ),
+                        child: isSyncing
+                            ? Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colors.primary,
+                                ),
+                              )
+                            : Icon(
+                                isError
+                                    ? Icons.cloud_off_outlined
+                                    : (isConnected
+                                          ? Icons.cloud_done_outlined
+                                          : Icons.add_to_drive_outlined),
+                                size: 20,
+                                color: isError
+                                    ? colors.error
+                                    : (isConnected
+                                          ? colors.primary
+                                          : colors.onSurfaceVariant),
+                              ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Sync with Google Drive',
+                              style: HomeBaseTypography.titleMd(
+                                color: colors.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: HomeBaseTypography.bodyMd(
+                                color: subtitleColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Auto-syncs on edits, every 15 min, or pull to refresh.',
+                    style: HomeBaseTypography.labelSm(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  if (!isConnected)
+                    FilledButton.tonalIcon(
+                      key: const Key('google-drive-connect-button'),
+                      onPressed: controller == null ? null : onConnect,
+                      icon: const Icon(Icons.login, size: 18),
+                      label: const Text('Connect Google Drive'),
+                      style: FilledButton.styleFrom(
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                      ),
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const Key('google-drive-sync-now-button'),
+                            onPressed: isSyncing
+                                ? null
+                                : () => unawaited(
+                                    controller!.syncNow(userInitiated: true),
+                                  ),
+                            icon: const Icon(Icons.sync, size: 18),
+                            label: Text(isSyncing ? 'Syncing…' : 'Sync Now'),
+                            style: OutlinedButton.styleFrom(
+                              shape: const StadiumBorder(),
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        TextButton(
+                          key: const Key('google-drive-disconnect-button'),
+                          onPressed: isSyncing
+                              ? null
+                              : () => unawaited(controller!.disconnect()),
+                          child: const Text('Disconnect'),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _DesktopMenuBarCard extends StatelessWidget {
+  const _DesktopMenuBarCard({
+    required this.settings,
+    required this.onToggleMenuBar,
+    required this.onSelectLaunchBehavior,
+  });
+
+  final AppSettings settings;
+  final ValueChanged<bool> onToggleMenuBar;
+  final ValueChanged<MacOsLaunchBehavior> onSelectLaunchBehavior;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final menuBarOn = settings.menuBarIconEnabled;
+    final effectiveLaunch = settings.effectiveLaunchBehavior;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'DESKTOP & MENU BAR',
+          style: HomeBaseTypography.labelMd(
+            color: colors.onSurfaceVariant,
+          ).copyWith(letterSpacing: 0.8),
+        ),
+        const SizedBox(height: 10),
+        HomeBaseCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                key: const Key('macos-menubar-toggle'),
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Menu Bar Icon',
+                            style: HomeBaseTypography.titleMd(
+                              color: colors.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Show HomeBase compact view & live timer in menu bar',
+                            style: HomeBaseTypography.bodyMd(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    HomeBaseSwitch(
+                      value: menuBarOn,
+                      onChanged: onToggleMenuBar,
+                      semanticsLabel: 'Toggle menu bar icon',
+                    ),
+                  ],
+                ),
+              ),
+              Divider(color: colors.outlineVariant, height: 1),
+              Padding(
+                key: const Key('macos-launch-behavior-section'),
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Launch Behavior',
+                      style: HomeBaseTypography.titleMd(
+                        color: colors.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Choose how HomeBase opens when launched',
+                      style: HomeBaseTypography.bodyMd(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _LaunchOptionTile(
+                      key: const Key('launch-behavior-full-app'),
+                      icon: Icons.desktop_mac_outlined,
+                      title: 'Open Full App',
+                      subtitle: 'Open the main desktop window on launch',
+                      selected:
+                          effectiveLaunch == MacOsLaunchBehavior.fullApp,
+                      enabled: true,
+                      onTap: () => onSelectLaunchBehavior(
+                        MacOsLaunchBehavior.fullApp,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _LaunchOptionTile(
+                      key: const Key('launch-behavior-menu-bar'),
+                      icon: Icons.vertical_align_top_outlined,
+                      title: 'Launch in Menu Bar',
+                      subtitle: 'Start quietly in the macOS menu bar',
+                      selected:
+                          effectiveLaunch == MacOsLaunchBehavior.menuBarOnly,
+                      enabled: menuBarOn,
+                      onTap: menuBarOn
+                          ? () => onSelectLaunchBehavior(
+                              MacOsLaunchBehavior.menuBarOnly,
+                            )
+                          : null,
+                    ),
+                    if (!menuBarOn) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        key: const Key('launch-behavior-menubar-disabled-hint'),
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 14,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Turn on Menu Bar Icon to use this option',
+                              style: HomeBaseTypography.labelSm(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LaunchOptionTile extends StatelessWidget {
+  const _LaunchOptionTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final hb = context.hbColors;
+
+    final tile = DecoratedBox(
+      decoration: BoxDecoration(
+        color: selected && enabled
+            ? hb.surfaceVariantTint
+            : colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        border: Border.all(
+          color: selected && enabled ? colors.primary : colors.outlineVariant,
+          width: selected && enabled ? 1.5 : 1,
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 20,
+                  color: selected && enabled
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: HomeBaseTypography.titleMd(
+                          color: colors.onSurface,
+                        ),
+                      ),
+                      Text(
+                        subtitle,
+                        style: HomeBaseTypography.labelSm(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  selected && enabled
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  size: 18,
+                  color: selected && enabled
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (enabled) return tile;
+    return Opacity(opacity: 0.48, child: tile);
   }
 }

@@ -3,15 +3,22 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/repositories/settings_repository.dart';
+import '../../../../data/services/sync_change_tracker.dart';
 import '../../../../domain/models/app_settings.dart';
 import '../../../core/theme/app_themes.dart';
 
 class SettingsViewModel extends ChangeNotifier {
-  SettingsViewModel({SettingsRepository? repository})
-    : _repository = repository,
-      _settings = repository?.load() ?? const AppSettings();
+  SettingsViewModel({
+    SettingsRepository? repository,
+    this._changeTracker,
+    DateTime Function()? nowProvider,
+  }) : _repository = repository,
+       _nowProvider = nowProvider ?? DateTime.now,
+       _settings = repository?.load() ?? const AppSettings();
 
   final SettingsRepository? _repository;
+  final SyncChangeTracker? _changeTracker;
+  final DateTime Function() _nowProvider;
   AppSettings _settings;
   Future<void> _pendingWrite = Future<void>.value();
 
@@ -33,47 +40,57 @@ class SettingsViewModel extends ChangeNotifier {
 
   Future<void> flush() => _pendingWrite;
 
-  void _persist() {
+  void _persist({bool markSynced = false}) {
     final repo = _repository;
-    if (repo == null) return;
     final snapshot = _settings;
-    _pendingWrite = _pendingWrite
-        .then((_) => repo.save(snapshot))
-        .catchError((_) {});
+    final nowUtc = _nowProvider().toUtc();
+    if (repo != null) {
+      _pendingWrite = _pendingWrite
+          .then((_) async {
+            await repo.save(snapshot);
+            if (markSynced) {
+              await repo.setSyncedSettingsUpdatedAt(nowUtc);
+            }
+          })
+          .catchError((_) {});
+    }
+    if (markSynced) {
+      _changeTracker?.markDirty(at: nowUtc);
+    }
   }
 
   void selectTheme(HomeBaseThemeId themeId) {
     if (_settings.themeId == themeId) return;
     _settings = _settings.copyWith(themeId: themeId);
-    _persist();
+    _persist(markSynced: true);
     notifyListeners();
   }
 
   void setThemeMode(ThemeMode mode) {
     if (_settings.themeMode == mode) return;
     _settings = _settings.copyWith(themeMode: mode);
-    _persist();
+    _persist(markSynced: true);
     notifyListeners();
   }
 
   void setDefaultProfile(String profileName) {
     if (_settings.defaultRoutineProfile == profileName) return;
     _settings = _settings.copyWith(defaultRoutineProfile: profileName);
-    _persist();
+    _persist(markSynced: true);
     notifyListeners();
   }
 
   void toggle24HourClock(bool value) {
     if (_settings.use24HourClock == value) return;
     _settings = _settings.copyWith(use24HourClock: value);
-    _persist();
+    _persist(markSynced: true);
     notifyListeners();
   }
 
   void toggleCalendarSync(bool value) {
     if (_settings.calendarSyncConnected == value) return;
     _settings = _settings.copyWith(calendarSyncConnected: value);
-    _persist();
+    _persist(markSynced: false);
     notifyListeners();
   }
 
@@ -82,14 +99,14 @@ class SettingsViewModel extends ChangeNotifier {
     _settings = normalized == null
         ? _settings.copyWith(clearSelectedCalendarIds: true)
         : _settings.copyWith(selectedCalendarIds: normalized);
-    _persist();
+    _persist(markSynced: false);
     notifyListeners();
   }
 
   void toggleAutoDnd(bool value) {
     if (_settings.autoDnd == value) return;
     _settings = _settings.copyWith(autoDnd: value);
-    _persist();
+    _persist(markSynced: false);
     notifyListeners();
   }
 
@@ -106,7 +123,7 @@ class SettingsViewModel extends ChangeNotifier {
             chimeSoundUri: uri,
             chimeSoundTitle: cleanTitle,
           );
-    _persist();
+    _persist(markSynced: false);
     notifyListeners();
   }
 
@@ -115,7 +132,34 @@ class SettingsViewModel extends ChangeNotifier {
       return;
     }
     _settings = _settings.copyWith(currencyCode: code, currencySymbol: symbol);
-    _persist();
+    _persist(markSynced: true);
+    notifyListeners();
+  }
+
+  void setMenuBarIconEnabled(bool enabled) {
+    final nextBehavior = enabled
+        ? _settings.launchBehavior
+        : MacOsLaunchBehavior.fullApp;
+    if (_settings.menuBarIconEnabled == enabled &&
+        _settings.launchBehavior == nextBehavior) {
+      return;
+    }
+    _settings = _settings.copyWith(
+      menuBarIconEnabled: enabled,
+      launchBehavior: nextBehavior,
+    );
+    _persist(markSynced: false);
+    notifyListeners();
+  }
+
+  void setLaunchBehavior(MacOsLaunchBehavior behavior) {
+    if (!_settings.menuBarIconEnabled &&
+        behavior == MacOsLaunchBehavior.menuBarOnly) {
+      return;
+    }
+    if (_settings.launchBehavior == behavior) return;
+    _settings = _settings.copyWith(launchBehavior: behavior);
+    _persist(markSynced: false);
     notifyListeners();
   }
 

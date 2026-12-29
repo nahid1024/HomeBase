@@ -13,8 +13,10 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/animated_primitives.dart';
 import '../../../core/widgets/homebase_app_bar.dart';
 import '../../../core/widgets/homebase_card.dart';
+import '../../../core/widgets/homebase_refreshable.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../settings/view_models/settings_view_model.dart';
+import '../../sync/google_drive_sync_controller.dart';
 import '../view_models/myday_view_model.dart';
 
 class MyDayView extends StatefulWidget {
@@ -22,12 +24,14 @@ class MyDayView extends StatefulWidget {
     super.key,
     required this.viewModel,
     this.settingsViewModel,
+    this.syncController,
     this.notificationService,
     this.entranceEpoch = 0,
   });
 
   final MyDayViewModel viewModel;
   final SettingsViewModel? settingsViewModel;
+  final GoogleDriveSyncController? syncController;
   final NotificationService? notificationService;
   final int entranceEpoch;
 
@@ -544,11 +548,23 @@ class _MyDayViewState extends State<MyDayView> {
               return GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: _clearSelection,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppTokens.pageMargin,
-                    vertical: 20,
-                  ),
+                child: HomeBaseRefreshable(
+                  syncController: widget.syncController,
+                  onRefreshExtras: () {
+                    final s = widget.settingsViewModel?.settings;
+                    if (s == null) return Future<void>.value();
+                    return vm.syncCalendarEvents(
+                      connected: s.calendarSyncConnected,
+                      selectedCalendarIds: s.selectedCalendarIds,
+                      use24HourClock: s.use24HourClock,
+                    );
+                  },
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.pageMargin,
+                      vertical: 20,
+                    ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -1387,6 +1403,7 @@ class _MyDayViewState extends State<MyDayView> {
                       ),
                     ],
                   ),
+                ),
                 ),
               );
             },

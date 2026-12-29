@@ -1,0 +1,3 @@
+GOOGLE_MACOS_CLIENT_ID =
+GOOGLE_MACOS_REVERSED_CLIENT_ID = com.homebase.homebase.oauth
+#include? "GoogleSignIn.local.xcconfig"

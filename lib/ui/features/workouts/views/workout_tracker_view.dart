@@ -13,7 +13,9 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/animated_primitives.dart';
 import '../../../core/widgets/homebase_app_bar.dart';
 import '../../../core/widgets/homebase_card.dart';
+import '../../../core/widgets/homebase_refreshable.dart';
 import '../../../core/widgets/status_badge.dart';
+import '../../sync/google_drive_sync_controller.dart';
 import '../view_models/workout_view_model.dart';
 
 const String _createSplitOption = '__create__';
@@ -22,10 +24,12 @@ class WorkoutTrackerView extends StatefulWidget {
   const WorkoutTrackerView({
     super.key,
     required this.viewModel,
+    this.syncController,
     this.entranceEpoch = 0,
   });
 
   final WorkoutViewModel viewModel;
+  final GoogleDriveSyncController? syncController;
   final int entranceEpoch;
 
   @override
@@ -702,11 +706,14 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
               final isCreatingSplit =
                   activeSplitSelection == _createSplitOption;
 
-              return SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppTokens.pageMargin,
-                  vertical: 20,
-                ),
+              return HomeBaseRefreshable(
+                syncController: widget.syncController,
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTokens.pageMargin,
+                    vertical: 20,
+                  ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1177,6 +1184,7 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
                       ),
                     ),
                   ],
+                ),
                 ),
               );
             },
