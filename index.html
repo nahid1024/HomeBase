@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="google-site-verification" content="S36KYiPk5Oj6C_zZea4A9y3QqC_m--OiO5SE2uGS6c4" />
-  <title>HomeBase — Personal Command Center</title>
-  <meta name="description" content="HomeBase is a local-first personal command center for Android and macOS featuring MyDay routines, Pomodoro focus timer, expense tracking, workout tracking, and private Google Drive sync.">
+  <title>HomeBase — Personal Productivity &amp; Organization App</title>
+  <meta name="description" content="HomeBase is a local-first personal productivity application for Android and macOS featuring daily routine scheduling, to-do lists, a Pomodoro focus timer, personal expense tracking, workout logging, and optional private Google Drive sync.">
   <link rel="icon" type="image/png" href="homebase_logo.png">
   <style>
     :root {
@@ -15,7 +15,6 @@
       --text: #1B241E;
       --muted: #5A665E;
       --primary: #2D5A3D;
-      --primary-hover: #234730;
       --border: #E0E5E1;
       --radius: 16px;
     }
@@ -27,7 +26,6 @@
         --text: #ECF1ED;
         --muted: #A1AFA5;
         --primary: #7CC494;
-        --primary-hover: #94D3A9;
         --border: #2C3730;
       }
     }
@@ -37,7 +35,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.6;
+      line-height: 1.65;
       -webkit-font-smoothing: antialiased;
     }
     .container {
@@ -81,7 +79,7 @@
     }
     nav a:hover { color: var(--primary); }
     .hero {
-      padding: 44px 0 32px;
+      padding: 40px 0 28px;
     }
     .pill {
       display: inline-block;
@@ -102,9 +100,9 @@
       letter-spacing: -0.02em;
     }
     .lead {
-      font-size: 1.08rem;
+      font-size: 1.06rem;
       color: var(--muted);
-      max-width: 680px;
+      max-width: 720px;
       margin: 0 0 24px;
     }
     .actions {
@@ -154,21 +152,27 @@
       font-size: 0.94rem;
       color: var(--muted);
     }
-    .sync-box {
-      margin-top: 28px;
-      background: var(--surface-tint);
+    .section-box {
+      margin-top: 24px;
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 22px;
     }
-    .sync-box h2 {
-      margin: 0 0 8px;
-      font-size: 1.1rem;
+    .section-box.tint {
+      background: var(--surface-tint);
     }
-    .sync-box p {
-      margin: 0;
+    .section-box h2 {
+      margin: 0 0 10px;
+      font-size: 1.12rem;
+    }
+    .section-box p, .section-box li {
       color: var(--muted);
       font-size: 0.95rem;
+    }
+    .section-box ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
     }
     footer {
       margin-top: 48px;
@@ -205,46 +209,58 @@
 
     <main>
       <section class="hero">
-        <span class="pill">Android &amp; macOS Desktop</span>
-        <h1>Your calm, local-first Personal Command Center.</h1>
+        <span class="pill">Android &amp; macOS Desktop · Personal Productivity</span>
+        <h1>HomeBase: Personal Productivity &amp; Daily Organization</h1>
         <p class="lead">
-          HomeBase brings together daily routines, to-dos, Pomodoro focus sessions, expense tracking, and workout tracking in one distraction-free app—with optional, private Google Drive sync across your devices.
+          HomeBase is a local-first personal productivity and time-management application for Android and macOS. It is built for individuals who want a calm, offline-capable workspace to organize daily routines, to-do lists, focus timers, personal budgets, and workout logs—with optional, user-initiated backup and sync via their own private Google Drive App Data folder.
         </p>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/nahid1024/HomeBase">View on GitHub</a>
-          <a class="btn" href="privacy.html">Read Privacy Policy</a>
+          <a class="btn btn-primary" href="https://github.com/nahid1024/HomeBase">View Source on GitHub</a>
+          <a class="btn" href="privacy.html">Privacy Policy</a>
+          <a class="btn" href="terms.html">Terms of Service</a>
         </div>
       </section>
 
-      <section class="grid" aria-label="Core Features">
+      <section class="grid" aria-label="Application Purpose and Core Modules">
         <article class="card">
-          <h2>MyDay &amp; Routines</h2>
-          <p>Organize routine profiles, time-blocked daily schedules, and to-dos with local reminders and optional device calendar display.</p>
+          <h2>MyDay Routines &amp; To-Dos</h2>
+          <p>Create daily routine profiles, schedule time-blocked tasks, track completion streaks, set local device reminders, and optionally view today's device calendar events.</p>
         </article>
         <article class="card">
-          <h2>Pomodoro &amp; Menu Bar Timer</h2>
-          <p>Stay focused with customizable focus and break intervals, linked tasks, and a live countdown right in the macOS menu bar.</p>
+          <h2>Pomodoro Focus Timer</h2>
+          <p>Run customizable focus, short break, and long break countdown sessions linked to your tasks, with a live countdown indicator in the macOS menu bar.</p>
         </article>
         <article class="card">
-          <h2>Expense &amp; Budget Tracker</h2>
-          <p>Track accounts, transfers, income, expenses, and monthly category budgets cleanly on-device.</p>
+          <h2>Personal Expense &amp; Budget Tracker</h2>
+          <p>Record personal accounts, transfers, income, expenses, and monthly category budgets in a local on-device ledger.</p>
         </article>
         <article class="card">
-          <h2>Workout Tracker</h2>
-          <p>Build weekly workout splits, run timed or set-based exercises, and review streaks and daily logs.</p>
+          <h2>Workout Split &amp; Exercise Log</h2>
+          <p>Plan weekly workout splits, track sets, reps, and exercise timers, and review weekly consistency and streaks.</p>
         </article>
       </section>
 
-      <section class="sync-box">
-        <h2>Private Google Drive Sync (Optional)</h2>
+      <section class="section-box tint">
+        <h2>Purpose &amp; How HomeBase Uses Google APIs</h2>
         <p>
-          HomeBase works 100% offline by default. If you choose to connect Google Drive in Settings, HomeBase uses Google Sign-In solely to identify your account and stores your encrypted-at-rest JSON sync backup exclusively inside your own hidden Google Drive <code>appDataFolder</code> (<code>drive.appdata</code> scope). HomeBase has no backend server and never accesses your other Google Drive files.
+          HomeBase works completely offline with local SQLite storage. Google Sign-In and Google Drive APIs are strictly optional and only activated when you tap <strong>Connect Google Drive</strong> in Settings:
+        </p>
+        <ul>
+          <li><strong>Account Identification (<code>openid</code>, <code>email</code>, <code>profile</code>):</strong> Used only to authenticate your Google session and display which Google account is connected in Settings.</li>
+          <li><strong>Private Cross-Device Backup &amp; Sync (<code>https://www.googleapis.com/auth/drive.appdata</code>):</strong> Used solely to read and write HomeBase's single JSON sync file (<code>homebase-sync.json</code>) inside your hidden Google Drive <code>appDataFolder</code> so your routines, tasks, budgets, and workout logs stay in sync between your Android phone and Mac. HomeBase never accesses, lists, or modifies any other files in your Google Drive.</li>
+        </ul>
+      </section>
+
+      <section class="section-box">
+        <h2>Safety, Content &amp; Compliance Statement</h2>
+        <p>
+          HomeBase is strictly a non-AI personal productivity, scheduling, budgeting, and fitness-logging utility. HomeBase does not include any generative AI, image generation, image editing, media-synthesis, or user-generated content-publishing features, and never uses Google APIs or Google user data for AI model training or image/media generation of any kind.
         </p>
       </section>
     </main>
 
     <footer>
-      <span>&copy; 2026 HomeBase · Built by Nahid</span>
+      <span>&copy; 2026 HomeBase · Personal Productivity App</span>
       <span>
         <a href="privacy.html">Privacy Policy</a> &middot;
         <a href="terms.html">Terms of Service</a> &middot;
