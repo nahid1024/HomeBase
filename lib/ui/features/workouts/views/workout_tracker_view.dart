@@ -287,30 +287,35 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
       builder: (dialogContext) {
         final colors = dialogContext.colors;
         return Dialog(
+          insetPadding: AppTokens.dialogInsetPaddingCompact,
           backgroundColor: colors.surfaceContainerLowest,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusXl),
             side: BorderSide(color: colors.outlineVariant),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'SPLIT OPTIONS',
-                            style: HomeBaseTypography.labelSm(
-                              color: colors.primary,
-                            ).copyWith(letterSpacing: 0.7),
-                          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppTokens.dialogMaxWidthCompact,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'SPLIT OPTIONS',
+                              style: HomeBaseTypography.labelSm(
+                                color: colors.primary,
+                              ).copyWith(letterSpacing: 0.7),
+                            ),
                           const SizedBox(height: 2),
                           Text(
                             split.name,
@@ -373,6 +378,7 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
               ],
             ),
           ),
+        ),
         );
       },
     );
@@ -426,26 +432,31 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
       builder: (dialogContext) {
         final colors = dialogContext.colors;
         return Dialog(
+          insetPadding: AppTokens.dialogInsetPaddingCompact,
           backgroundColor: colors.surfaceContainerLowest,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusXl),
             side: BorderSide(color: colors.outlineVariant),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'WORKOUT OPTIONS',
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppTokens.dialogMaxWidthCompact,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'WORKOUT OPTIONS',
                             style: HomeBaseTypography.labelSm(
                               color: colors.primary,
                             ).copyWith(letterSpacing: 0.7),
@@ -512,6 +523,7 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
               ],
             ),
           ),
+        ),
         );
       },
     );
@@ -551,26 +563,31 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
       builder: (dialogContext) {
         final colors = dialogContext.colors;
         return Dialog(
+          insetPadding: AppTokens.dialogInsetPaddingCompact,
           backgroundColor: colors.surfaceContainerLowest,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusXl),
             side: BorderSide(color: colors.outlineVariant),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'TRACKED WORKOUT',
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppTokens.dialogMaxWidthCompact,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'TRACKED WORKOUT',
                             style: HomeBaseTypography.labelSm(
                               color: colors.primary,
                             ).copyWith(letterSpacing: 0.7),
@@ -637,6 +654,7 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
               ],
             ),
           ),
+        ),
         );
       },
     );
@@ -826,6 +844,10 @@ class _WorkoutTrackerViewState extends State<WorkoutTrackerView> {
                                       key: ValueKey<String>(
                                         activeSplitSelection,
                                       ),
+                                      mouseCursor:
+                                          WidgetStateMouseCursor.clickable,
+                                      dropdownMenuItemMouseCursor:
+                                          WidgetStateMouseCursor.clickable,
                                       initialValue: activeSplitSelection,
                                       dropdownColor:
                                           colors.surfaceContainerLowest,
@@ -1224,6 +1246,7 @@ class _TargetTypeToggle extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
@@ -1265,6 +1288,7 @@ class _ExercisePickerTile extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         onLongPress: onLongPress,
         hoverColor: hb.surfaceVariantTint,
@@ -1496,6 +1520,7 @@ class _WeekdayPickerRow extends StatelessWidget {
                 child: Material(
                   type: MaterialType.transparency,
                   child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: Key('$keyPrefix-${_days[i].day}'),
                     onTap: () => onToggle(_days[i].day),
                     child: Center(
@@ -1570,6 +1595,7 @@ class _NumericStepperField extends StatelessWidget {
               Material(
                 type: MaterialType.transparency,
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: Key('$stepperKeyPrefix-dec-$label'),
                   onTap: () => _step(-1),
                   child: SizedBox(
@@ -1604,6 +1630,7 @@ class _NumericStepperField extends StatelessWidget {
               Material(
                 type: MaterialType.transparency,
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: Key('$stepperKeyPrefix-inc-$label'),
                   onTap: () => _step(1),
                   child: SizedBox(
@@ -1642,6 +1669,7 @@ class _DurationPickerButton extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -1751,7 +1779,13 @@ class _GoogleClockDurationDialogState
             pair,
             style: HomeBaseTypography.monoLg(
               color: digitColor,
-            ).copyWith(fontSize: 28, fontWeight: FontWeight.w600),
+            ).copyWith(
+              fontSize: 28,
+              fontWeight: HomeBaseTypography.resolveWeight(
+                regular: FontWeight.w600,
+                macOs: FontWeight.w400,
+              ),
+            ),
           ),
           const SizedBox(width: 2),
           Text(unit, style: HomeBaseTypography.labelMd(color: unitColor)),
@@ -1767,25 +1801,30 @@ class _GoogleClockDurationDialogState
     }
 
     return Dialog(
+      insetPadding: AppTokens.dialogInsetPaddingCompact,
       backgroundColor: colors.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppTokens.radiusXl),
         side: BorderSide(color: colors.outlineVariant),
       ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Target Duration',
-                    style: HomeBaseTypography.titleLg(color: colors.onSurface),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppTokens.dialogMaxWidthCompact,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Target Duration',
+                      style: HomeBaseTypography.titleLg(color: colors.onSurface),
+                    ),
                   ),
-                ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   visualDensity: VisualDensity.compact,
@@ -1878,6 +1917,7 @@ class _GoogleClockDurationDialogState
             ),
           ],
         ),
+        ),
       ),
     );
   }
@@ -1911,6 +1951,7 @@ class _ClockKeypadButton extends StatelessWidget {
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         customBorder: const CircleBorder(),
         onTap: onTap,
         onLongPress: onLongPress,
@@ -1924,7 +1965,13 @@ class _ClockKeypadButton extends StatelessWidget {
                     label ?? '',
                     style: HomeBaseTypography.headlineMd(
                       color: fg,
-                    ).copyWith(fontSize: 20, fontWeight: FontWeight.w600),
+                    ).copyWith(
+                      fontSize: 20,
+                      fontWeight: HomeBaseTypography.resolveWeight(
+                        regular: FontWeight.w600,
+                        macOs: FontWeight.w400,
+                      ),
+                    ),
                   ),
           ),
         ),
@@ -2086,6 +2133,7 @@ class _ActiveWorkoutScreenState extends State<_ActiveWorkoutScreen> {
                             ),
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
+                              mouseCursor: WidgetStateMouseCursor.clickable,
                               customBorder: const CircleBorder(),
                               onTap: () {
                                 DisplayWakeLock.setEnabled(false);
@@ -2127,7 +2175,10 @@ class _ActiveWorkoutScreenState extends State<_ActiveWorkoutScreen> {
                                   color: colors.onSurface,
                                 ).copyWith(
                                   fontSize: 30,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: HomeBaseTypography.resolveWeight(
+                                    regular: FontWeight.w700,
+                                    macOs: FontWeight.w500,
+                                  ),
                                 ),
                                 textAlign: TextAlign.center,
                               ),
@@ -2173,6 +2224,8 @@ class _ActiveWorkoutScreenState extends State<_ActiveWorkoutScreen> {
                                           ),
                                           clipBehavior: Clip.antiAlias,
                                           child: InkWell(
+                                            mouseCursor:
+                                                WidgetStateMouseCursor.clickable,
                                             key: const Key(
                                               'keep-display-on-button',
                                             ),
@@ -2231,6 +2284,8 @@ class _ActiveWorkoutScreenState extends State<_ActiveWorkoutScreen> {
                                         ),
                                         clipBehavior: Clip.antiAlias,
                                         child: InkWell(
+                                          mouseCursor:
+                                              WidgetStateMouseCursor.clickable,
                                           key: const Key(
                                             'workout-chime-toggle-button',
                                           ),
@@ -2403,6 +2458,7 @@ class _CompletedWorkoutRow extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -2537,6 +2593,7 @@ class _SetsWorkoutPanel extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: const Key('workout-add-set-button'),
               onTap: onAddSet,
               hoverColor: hb.surfaceVariantTint,
@@ -2606,6 +2663,7 @@ class _SetLogRow extends StatelessWidget {
         children: [
           Expanded(
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: Key('$keyPrefix-$setNumber'),
               borderRadius: BorderRadius.circular(AppTokens.radiusFull),
               onTap: onToggleDone,
@@ -2681,6 +2739,7 @@ class _SetLogRow extends StatelessWidget {
                 shape: const CircleBorder(),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: Key('$keyPrefix-remove-$setNumber'),
                   customBorder: const CircleBorder(),
                   onTap: canRemove ? onRemove : null,
@@ -2726,6 +2785,7 @@ class _SetCircleIconButton extends StatelessWidget {
         shape: CircleBorder(side: BorderSide(color: colors.outlineVariant)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: buttonKey,
           customBorder: const CircleBorder(),
           onTap: onTap,
@@ -2771,7 +2831,13 @@ class _RadialWorkoutTimer extends StatelessWidget {
               Text(
                 timeText,
                 style: HomeBaseTypography.monoLg(color: colors.onSurface)
-                    .copyWith(fontSize: 40, fontWeight: FontWeight.w700),
+                    .copyWith(
+                      fontSize: 40,
+                      fontWeight: HomeBaseTypography.resolveWeight(
+                        regular: FontWeight.w700,
+                        macOs: FontWeight.w400,
+                      ),
+                    ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -2868,6 +2934,7 @@ class _DialogActionButton extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -3637,6 +3704,7 @@ class _EditTrackedWorkoutDialogState extends State<_EditTrackedWorkoutDialog> {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
                       key: const Key('edit-tracked-add-set-button'),
                       onTap: () {
                         setState(() {

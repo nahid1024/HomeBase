@@ -79,6 +79,7 @@ class HomeBaseAppBar extends StatelessWidget {
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
+                          mouseCursor: WidgetStateMouseCursor.clickable,
                           key: isWideDesktop
                               ? const Key('sidebar-expand-button')
                               : null,
@@ -151,6 +152,7 @@ class _CompactFullAppButton extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: const Key('open-full-app-button'),
           onTap: onPressed,
           customBorder: const StadiumBorder(),
@@ -192,6 +194,7 @@ class _CompactQuitButton extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: const Key('quit-app-button'),
           onTap: onPressed,
           customBorder: const CircleBorder(),

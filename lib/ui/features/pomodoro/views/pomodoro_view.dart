@@ -582,6 +582,7 @@ class PomodoroView extends StatelessWidget {
                             child: Column(
                               children: [
                                 InkWell(
+                                  mouseCursor: WidgetStateMouseCursor.clickable,
                                   key: const Key('edit-timers-button'),
                                   onTap: () => _openEditTimersDialog(context),
                                   borderRadius: const BorderRadius.vertical(
@@ -730,7 +731,8 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
   void initState() {
     super.initState();
     final state = widget.viewModel.state;
-    if (state.mode == PomodoroMode.focus && state.dndEnabled) {
+    final isMacOs = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+    if (state.dndEnabled && (state.mode == PomodoroMode.focus || isMacOs)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         unawaited(_promptDndAccessIfNeeded());
@@ -827,21 +829,26 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
         };
 
         return Dialog(
+          insetPadding: AppTokens.dialogInsetPaddingMedium,
           backgroundColor: colors.surfaceContainerLowest,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusXl),
             side: BorderSide(color: colors.outlineVariant),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppTokens.dialogMaxWidthMedium,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
@@ -944,6 +951,7 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
                 ],
               ],
             ),
+            ),
           ),
         );
       },
@@ -956,7 +964,9 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
         sessionIndex: suggestion.nextSessionIndex,
         autoStart: true,
       );
-      if (suggestion.nextMode == PomodoroMode.focus && vm.state.dndEnabled) {
+      final isMacOs = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+      if (vm.state.dndEnabled &&
+          (suggestion.nextMode == PomodoroMode.focus || isMacOs)) {
         unawaited(_promptDndAccessIfNeeded());
       }
     } else if (action == 'restart_cycle') {
@@ -1064,6 +1074,7 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
                             ),
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
+                              mouseCursor: WidgetStateMouseCursor.clickable,
                               customBorder: const CircleBorder(),
                               onTap: () {
                                 DisplayWakeLock.setEnabled(false);
@@ -1105,7 +1116,10 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
                                   color: colors.onSurface,
                                 ).copyWith(
                                   fontSize: 28,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: HomeBaseTypography.resolveWeight(
+                                    regular: FontWeight.w700,
+                                    macOs: FontWeight.w500,
+                                  ),
                                 ),
                                 textAlign: TextAlign.center,
                               ),
@@ -1159,7 +1173,11 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
                                             color: colors.onSurface,
                                           ).copyWith(
                                             fontSize: 40,
-                                            fontWeight: FontWeight.w700,
+                                            fontWeight:
+                                                HomeBaseTypography.resolveWeight(
+                                                  regular: FontWeight.w700,
+                                                  macOs: FontWeight.w400,
+                                                ),
                                           ),
                                         ),
                                         const SizedBox(height: 4),
@@ -1225,6 +1243,7 @@ class _ActivePomodoroScreenState extends State<_ActivePomodoroScreen> {
                             ),
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
+                              mouseCursor: WidgetStateMouseCursor.clickable,
                               key: const Key('pomodoro-overlay-restart-button'),
                               customBorder: const CircleBorder(),
                               onTap: _restartSession,
@@ -1331,6 +1350,7 @@ class _OverlayTogglePill extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -1390,6 +1410,7 @@ class _FocusOptionTile extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -1739,6 +1760,7 @@ class _SlidingModeSwitcher extends StatelessWidget {
                       child: Material(
                         type: MaterialType.transparency,
                         child: InkWell(
+                          mouseCursor: WidgetStateMouseCursor.clickable,
                           borderRadius: BorderRadius.circular(
                             AppTokens.radiusFull,
                           ),
@@ -1795,6 +1817,7 @@ class _RestartCycleButton extends StatelessWidget {
         shape: StadiumBorder(side: BorderSide(color: colors.outlineVariant)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -1841,6 +1864,7 @@ class _CircleActionButton extends StatelessWidget {
       shape: CircleBorder(side: BorderSide(color: colors.outlineVariant)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         customBorder: const CircleBorder(),
         child: SizedBox(

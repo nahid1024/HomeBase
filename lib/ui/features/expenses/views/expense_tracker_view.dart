@@ -363,6 +363,8 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                   ),
                                   clipBehavior: Clip.antiAlias,
                                   child: InkWell(
+                                    mouseCursor:
+                                        WidgetStateMouseCursor.clickable,
                                     key: const Key('add-account-button'),
                                     onTap: _openAddAccountDialog,
                                     child: Padding(
@@ -451,6 +453,8 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                   child: Material(
                                     type: MaterialType.transparency,
                                     child: InkWell(
+                                      mouseCursor:
+                                          WidgetStateMouseCursor.clickable,
                                       onTap: () =>
                                           vm.selectAccountFilter(acc.name),
                                       onLongPress: () =>
@@ -520,6 +524,7 @@ class _ExpenseTrackerViewState extends State<ExpenseTrackerView> {
                                 ).copyWith(letterSpacing: 0.8),
                               ),
                               InkWell(
+                                mouseCursor: WidgetStateMouseCursor.clickable,
                                 onTap: _openNewBudgetDialog,
                                 borderRadius: BorderRadius.circular(
                                   AppTokens.radiusFull,
@@ -840,6 +845,7 @@ class _FilterPill extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -917,6 +923,7 @@ class _TransactionRow extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -993,6 +1000,7 @@ class _DialogActionButton extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1414,6 +1422,9 @@ class _EditAccountDialogState extends State<_EditAccountDialog> {
                         )
                       : DropdownButtonFormField<String>(
                           key: const Key('transfer-dest-dropdown'),
+                          mouseCursor: WidgetStateMouseCursor.clickable,
+                          dropdownMenuItemMouseCursor:
+                              WidgetStateMouseCursor.clickable,
                           initialValue: _destAccountId,
                           dropdownColor: colors.surfaceContainerLowest,
                           isExpanded: true,
@@ -1744,6 +1755,7 @@ class _BudgetFormDialogState extends State<_BudgetFormDialog> {
                           ),
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
+                            mouseCursor: WidgetStateMouseCursor.clickable,
                             key: const Key('budget-add-category-chip'),
                             onTap: _openAddCategoryDialog,
                             child: Padding(
@@ -1916,49 +1928,55 @@ class _TransactionSheetState extends State<_TransactionSheet> {
       builder: (dialogContext) {
         final colors = dialogContext.colors;
         return Dialog(
+          insetPadding: AppTokens.dialogInsetPaddingCompact,
           backgroundColor: colors.surfaceContainerLowest,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusXl),
             side: BorderSide(color: colors.outlineVariant),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Delete Category?',
-                  style: HomeBaseTypography.titleMd(color: colors.onSurface),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Remove "$category" from your $kindWord categories?',
-                  style: HomeBaseTypography.bodyMd(
-                    color: colors.onSurfaceVariant,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppTokens.dialogMaxWidthCompact,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Delete Category?',
+                    style: HomeBaseTypography.titleMd(color: colors.onSurface),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(false),
-                      child: const Text('Cancel'),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Remove "$category" from your $kindWord categories?',
+                    style: HomeBaseTypography.bodyMd(
+                      color: colors.onSurfaceVariant,
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(true),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: colors.errorContainer,
-                        foregroundColor: colors.onErrorContainer,
-                        shape: const StadiumBorder(),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(false),
+                        child: const Text('Cancel'),
                       ),
-                      child: const Text('Delete'),
-                    ),
-                  ],
-                ),
-              ],
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(true),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: colors.errorContainer,
+                          foregroundColor: colors.onErrorContainer,
+                          shape: const StadiumBorder(),
+                        ),
+                        child: const Text('Delete'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -2211,6 +2229,7 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
                         key: const Key('add-category-chip'),
                         onTap: _openAddCategoryDialog,
                         child: Padding(
@@ -2246,6 +2265,8 @@ class _TransactionSheetState extends State<_TransactionSheet> {
                 const SizedBox(height: 4),
                 DropdownButtonFormField<String>(
                   key: ValueKey<String>(resolvedAccount),
+                  mouseCursor: WidgetStateMouseCursor.clickable,
+                  dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
                   initialValue: accountNames.contains(resolvedAccount)
                       ? resolvedAccount
                       : null,
@@ -2331,6 +2352,7 @@ class _TxKindToggle extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 9),
@@ -2384,6 +2406,7 @@ class _CategoryChip extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           onLongPress: onLongPress,
           child: Padding(

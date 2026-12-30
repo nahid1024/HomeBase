@@ -175,6 +175,7 @@ class _SidebarContent extends StatelessWidget {
                     Tooltip(
                       message: isDocked ? 'Collapse sidebar' : 'Close menu',
                       child: InkWell(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
                         key: isDocked
                             ? const Key('sidebar-collapse-button')
                             : null,
@@ -300,6 +301,7 @@ class _SidebarSyncStatusTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppTokens.radiusMd),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: const Key('sidebar-sync-button'),
               onTap: isSyncing
                   ? null
@@ -381,6 +383,7 @@ class _DrawerActionTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -433,6 +436,7 @@ class _DrawerNavTile extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

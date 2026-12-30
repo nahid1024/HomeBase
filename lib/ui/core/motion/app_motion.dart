@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_themes.dart';
@@ -102,7 +103,16 @@ class _HomeBaseDialogRoute<T> extends PopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
-    return builder(context);
+    final child = builder(context);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: child,
+        ),
+      );
+    }
+    return child;
   }
 
   @override
@@ -236,7 +246,7 @@ class _HomeBaseSheetContainerState extends State<_HomeBaseSheetContainer> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return GestureDetector(
+    final sheetContent = GestureDetector(
       onVerticalDragUpdate: (details) {
         if (details.delta.dy > 0 || _dragOffset > 0) {
           setState(() {
@@ -284,6 +294,13 @@ class _HomeBaseSheetContainerState extends State<_HomeBaseSheetContainer> {
         ),
       ),
     );
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: sheetContent,
+      );
+    }
+    return sheetContent;
   }
 }
 

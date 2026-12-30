@@ -3,6 +3,7 @@ import Cocoa
 import FlutterMacOS
 import UniformTypeIdentifiers
 import UserNotifications
+import os.log
 
 final class PlatformServicesPlugin: NSObject, ASWebAuthenticationPresentationContextProviding {
   private let notificationsChannel: FlutterMethodChannel
@@ -19,6 +20,7 @@ final class PlatformServicesPlugin: NSObject, ASWebAuthenticationPresentationCon
   private var activeOAuthSession: ASWebAuthenticationSession?
   private let dndQueue = DispatchQueue(label: "com.homebase.homebase.dnd")
   private static let dndActiveDefaultsKey = "hb.macos.dndActiveByHomeBase"
+  private static let dndLog = OSLog(subsystem: "com.homebase.homebase", category: "DND")
   private var didEnableDndByHomeBase: Bool = UserDefaults.standard.bool(
     forKey: "hb.macos.dndActiveByHomeBase"
   )
@@ -488,26 +490,30 @@ final class PlatformServicesPlugin: NSObject, ASWebAuthenticationPresentationCon
     // Otherwise + Set Focus Off + End If). Earlier 5-action builds lacked string coercion
     // on Shortcut Input and failed with AppleScript error -1753; require >= 6 actions so
     // users with the older shortcut are prompted to replace it. Also support "HomeBase DND 1"
-    // etc. if the user chose "Keep Both" when importing, and the explicit On/Off pair.
-    let source = """
-    tell application id "com.apple.shortcuts.events"
-      if exists shortcut "HomeBase DND" then
-        if (action count of shortcut "HomeBase DND") >= 6 then
-          return "single:HomeBase DND"
-        end if
-      end if
-      set bestMatch to ""
-      repeat with s in (every shortcut)
-        set sName to name of s
-        if sName starts with "HomeBase DND " and sName is not "HomeBase DND On" and sName is not "HomeBase DND Off" then
-          if (action count of s) >= 6 then
-            set bestMatch to sName
+    // .. "HomeBase DND 5" if the user chose "Keep Both" when importing, and the explicit On/Off pair.
+    // Never iterate `every shortcut` (AppleEvent core/cnte), because App Sandbox scripting-targets
+    // for com.apple.shortcuts.run denies core/cnte with errAEPrivilegeError (-10004).
+    let candidateChecks = [
+      "HomeBase DND",
+      "HomeBase DND 1",
+      "HomeBase DND 2",
+      "HomeBase DND 3",
+      "HomeBase DND 4",
+      "HomeBase DND 5",
+    ].map { name in
+      let escaped = Self.escapeAppleScriptString(name)
+      return """
+        if exists shortcut "\(escaped)" then
+          if (action count of shortcut "\(escaped)") >= 6 then
+            return "single:\(escaped)"
           end if
         end if
-      end repeat
-      if bestMatch is not "" then
-        return "single:" & bestMatch
-      end if
+      """
+    }.joined(separator: "\n")
+
+    let source = """
+    tell application id "com.apple.shortcuts.events"
+    \(candidateChecks)
       if (exists shortcut "HomeBase DND On") and (exists shortcut "HomeBase DND Off") then
         return "pair"
       end if
@@ -518,6 +524,8 @@ final class PlatformServicesPlugin: NSObject, ASWebAuthenticationPresentationCon
     guard let script = NSAppleScript(source: source) else { return nil }
     let output = script.executeAndReturnError(&error)
     if let error = error {
+      let description = String(describing: error)
+      os_log("HomeBase DND detect error: %{public}@", log: Self.dndLog, type: .error, description)
       NSLog("HomeBase DND detect error: %@", error)
       return nil
     }
@@ -564,6 +572,14 @@ final class PlatformServicesPlugin: NSObject, ASWebAuthenticationPresentationCon
     guard let script = NSAppleScript(source: source) else { return false }
     _ = script.executeAndReturnError(&error)
     if let error = error {
+      let description = String(describing: error)
+      os_log(
+        "HomeBase DND run error (enabled=%{public}@): %{public}@",
+        log: Self.dndLog,
+        type: .error,
+        enabled ? "true" : "false",
+        description
+      )
       NSLog("HomeBase DND run error (enabled=%@): %@", enabled ? "true" : "false", error)
       return false
     }

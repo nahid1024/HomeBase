@@ -1,5 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_typography.dart';
 
@@ -86,11 +87,16 @@ class HomeBaseThemePreset {
 
   ThemeData buildTheme({Brightness brightness = Brightness.light}) {
     final isDark = brightness == Brightness.dark;
+    final isMacOs = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
     final scheme = isDark ? darkColorScheme : colorScheme;
     final ext = isDark ? darkHbColors : hbColors;
     final baseText = GoogleFonts.instrumentSansTextTheme(
       isDark ? ThemeData.dark().textTheme : ThemeData.light().textTheme,
     );
+    const clickableCursor = WidgetStateMouseCursor.clickable;
+    final clickableButtonStyle = isMacOs
+        ? const ButtonStyle(mouseCursor: clickableCursor)
+        : null;
 
     return ThemeData(
       useMaterial3: true,
@@ -127,6 +133,7 @@ class HomeBaseThemePreset {
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerLowest,
         textStyle: HomeBaseTypography.bodyMd(color: scheme.onSurface),
+        mouseCursor: isMacOs ? clickableCursor : null,
       ),
       dropdownMenuTheme: DropdownMenuThemeData(
         textStyle: HomeBaseTypography.bodyMd(color: scheme.onSurface),
@@ -134,6 +141,39 @@ class HomeBaseThemePreset {
           backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLowest),
         ),
       ),
+      textButtonTheme: isMacOs
+          ? TextButtonThemeData(style: clickableButtonStyle)
+          : null,
+      filledButtonTheme: isMacOs
+          ? FilledButtonThemeData(style: clickableButtonStyle)
+          : null,
+      outlinedButtonTheme: isMacOs
+          ? OutlinedButtonThemeData(style: clickableButtonStyle)
+          : null,
+      elevatedButtonTheme: isMacOs
+          ? ElevatedButtonThemeData(style: clickableButtonStyle)
+          : null,
+      iconButtonTheme: isMacOs
+          ? IconButtonThemeData(style: clickableButtonStyle)
+          : null,
+      menuButtonTheme: isMacOs
+          ? MenuButtonThemeData(style: clickableButtonStyle)
+          : null,
+      segmentedButtonTheme: isMacOs
+          ? SegmentedButtonThemeData(style: clickableButtonStyle)
+          : null,
+      listTileTheme: isMacOs
+          ? const ListTileThemeData(mouseCursor: clickableCursor)
+          : null,
+      checkboxTheme: isMacOs
+          ? const CheckboxThemeData(mouseCursor: clickableCursor)
+          : null,
+      radioTheme: isMacOs
+          ? const RadioThemeData(mouseCursor: clickableCursor)
+          : null,
+      switchTheme: isMacOs
+          ? const SwitchThemeData(mouseCursor: clickableCursor)
+          : null,
       extensions: [ext],
     );
   }

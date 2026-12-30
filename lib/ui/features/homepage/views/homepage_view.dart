@@ -187,6 +187,7 @@ class _HomepageViewState extends State<HomepageView> {
                                   ),
                                   clipBehavior: Clip.antiAlias,
                                   child: InkWell(
+                                    mouseCursor: WidgetStateMouseCursor.clickable,
                                     onTap: myDay.cycleProfile,
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(

@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:drift/drift.dart' hide Column, isNotNull, isNull;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +12,11 @@ import 'package:homebase/domain/models/app_settings.dart';
 import 'package:homebase/domain/models/pomodoro_models.dart';
 import 'package:homebase/domain/models/workout_models.dart';
 import 'package:homebase/main.dart' show HomeBaseMultiViewRoot;
+import 'package:homebase/ui/core/motion/app_motion.dart';
 import 'package:homebase/ui/core/platform/macos_menu_bar_bridge.dart';
+import 'package:homebase/ui/core/theme/app_themes.dart';
+import 'package:homebase/ui/core/theme/app_typography.dart';
+import 'package:homebase/ui/core/widgets/homebase_card.dart';
 import 'package:homebase/ui/core/widgets/homebase_switch.dart';
 import 'package:homebase/ui/features/homepage/views/homepage_view.dart';
 import 'package:homebase/ui/features/pomodoro/view_models/pomodoro_view_model.dart';
@@ -1442,6 +1446,240 @@ void main() {
 
         await tester.tap(find.byTooltip('Minimize workout'));
         await tester.pumpAndSettle();
+      },
+    );
+
+    test(
+      'macOS enables DND in shortBreak and longBreak while Android keeps DND focus-only',
+      () async {
+        final now = DateTime(2026, 12, 30, 12, 0, 0);
+
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        var macEnableCalls = 0;
+        var macRestoreCalls = 0;
+        final macDnd = _CallbackDndService(
+          onEnable: () async {
+            macEnableCalls += 1;
+            return true;
+          },
+          onRestore: () async {
+            macRestoreCalls += 1;
+          },
+        );
+        final macVm = PomodoroViewModel(
+          dndService: macDnd,
+          nowProvider: () => now,
+        );
+        addTearDown(macVm.dispose);
+
+        // Start shortBreak with DND off, then toggle DND On -> should enable DND.
+        macVm.selectMode(PomodoroMode.shortBreak);
+        macVm.setDnd(false);
+        macVm.startTimer();
+        await macVm.flush();
+        expect(macEnableCalls, 0);
+
+        macVm.setDnd(true);
+        await macVm.flush();
+        expect(macEnableCalls, 1);
+
+        // Toggling DND Off or pausing during shortBreak restores previous DND.
+        final restoresBeforeDisable = macRestoreCalls;
+        macVm.setDnd(false);
+        await macVm.flush();
+        expect(macRestoreCalls, restoresBeforeDisable + 1);
+
+        macVm.setDnd(true);
+        await macVm.flush();
+        expect(macEnableCalls, 2);
+
+        macVm.pauseTimer();
+        await macVm.flush();
+        expect(macRestoreCalls, restoresBeforeDisable + 2);
+
+        // Long break also enables DND when running on macOS.
+        macVm.selectMode(PomodoroMode.longBreak);
+        macVm.setDnd(true);
+        macVm.startTimer();
+        await macVm.flush();
+        expect(macEnableCalls, 3);
+        macVm.pauseTimer();
+        await macVm.flush();
+
+        // Android keeps DND restricted to focus mode only.
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        var androidEnableCalls = 0;
+        var androidRestoreCalls = 0;
+        final androidDnd = _CallbackDndService(
+          onEnable: () async {
+            androidEnableCalls += 1;
+            return true;
+          },
+          onRestore: () async {
+            androidRestoreCalls += 1;
+          },
+        );
+        final androidVm = PomodoroViewModel(
+          dndService: androidDnd,
+          nowProvider: () => now,
+        );
+        addTearDown(androidVm.dispose);
+
+        androidVm.selectMode(PomodoroMode.shortBreak);
+        androidVm.setDnd(true);
+        androidVm.startTimer();
+        await androidVm.flush();
+        expect(androidEnableCalls, 0);
+        expect(androidRestoreCalls, greaterThanOrEqualTo(1));
+
+        androidVm.selectMode(PomodoroMode.focus);
+        androidVm.startTimer();
+        await androidVm.flush();
+        expect(androidEnableCalls, 1);
+        androidVm.pauseTimer();
+        await androidVm.flush();
+      },
+    );
+
+    testWidgets(
+      'macOS dialogs and bottom sheets constrain width on wide desktop windows',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        await tester.binding.setSurfaceSize(const Size(1280, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        late BuildContext rootContext;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: HomeBaseThemes.presets.first.buildTheme(),
+            home: Builder(
+              builder: (context) {
+                rootContext = context;
+                return const Scaffold(body: SizedBox.expand());
+              },
+            ),
+          ),
+        );
+
+        showHomeBaseDialog<void>(
+          context: rootContext,
+          builder: (_) => const AlertDialog(
+            key: Key('mac-test-dialog'),
+            title: Text('Confirm Action'),
+            content: Text(
+              'A long explanation that should wrap neatly instead of stretching across the entire desktop window.',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final dialogSize = tester.getSize(find.byKey(const Key('mac-test-dialog')));
+        expect(dialogSize.width, lessThanOrEqualTo(480));
+
+        Navigator.of(rootContext, rootNavigator: true).pop();
+        await tester.pumpAndSettle();
+
+        showHomeBaseBottomSheet<void>(
+          context: rootContext,
+          builder: (_) => const SizedBox(
+            key: Key('mac-test-sheet-body'),
+            width: double.infinity,
+            height: 120,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final sheetSize = tester.getSize(find.byKey(const Key('mac-test-sheet-body')));
+        expect(sheetSize.width, lessThanOrEqualTo(460));
+      },
+    );
+
+    test(
+      'HomeBaseTypography resolves lighter font weights on macOS while keeping Android weights unchanged',
+      () {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        expect(HomeBaseTypography.headlineLg().fontWeight, FontWeight.w500);
+        expect(HomeBaseTypography.titleMd().fontWeight, FontWeight.w500);
+        expect(HomeBaseTypography.labelMd().fontWeight, FontWeight.w400);
+        expect(HomeBaseTypography.monoLg().fontWeight, FontWeight.w400);
+
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        expect(HomeBaseTypography.headlineLg().fontWeight, FontWeight.w700);
+        expect(HomeBaseTypography.titleMd().fontWeight, FontWeight.w600);
+        expect(HomeBaseTypography.labelMd().fontWeight, FontWeight.w600);
+        expect(HomeBaseTypography.monoLg().fontWeight, FontWeight.w600);
+      },
+    );
+
+    testWidgets(
+      'macOS theme buttons, HomeBaseCard, and HomeBaseSwitch use pointer mouse cursor on hover',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        final theme = HomeBaseThemes.presets.first.buildTheme();
+        const enabledStates = <WidgetState>{};
+        const disabledStates = <WidgetState>{WidgetState.disabled};
+
+        expect(
+          theme.textButtonTheme.style?.mouseCursor?.resolve(enabledStates),
+          SystemMouseCursors.click,
+        );
+        expect(
+          theme.textButtonTheme.style?.mouseCursor?.resolve(disabledStates),
+          SystemMouseCursors.basic,
+        );
+        expect(
+          theme.filledButtonTheme.style?.mouseCursor?.resolve(enabledStates),
+          SystemMouseCursors.click,
+        );
+        expect(
+          theme.outlinedButtonTheme.style?.mouseCursor?.resolve(enabledStates),
+          SystemMouseCursors.click,
+        );
+        expect(
+          theme.iconButtonTheme.style?.mouseCursor?.resolve(enabledStates),
+          SystemMouseCursors.click,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  HomeBaseCard(
+                    onTap: () {},
+                    child: const Text('Card Action'),
+                  ),
+                  HomeBaseSwitch(
+                    value: false,
+                    onChanged: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        final inkWell = tester.widget<InkWell>(find.byType(InkWell));
+        expect(
+          (inkWell.mouseCursor as WidgetStateMouseCursor).resolve(enabledStates),
+          SystemMouseCursors.click,
+        );
+
+        final switchRegion = tester.widget<MouseRegion>(
+          find.descendant(
+            of: find.byType(HomeBaseSwitch),
+            matching: find.byType(MouseRegion),
+          ),
+        );
+        expect(switchRegion.cursor, SystemMouseCursors.click);
       },
     );
   });

@@ -1026,6 +1026,7 @@ class SettingsView extends StatelessWidget {
                             child: Column(
                               children: [
                                 InkWell(
+                                  mouseCursor: WidgetStateMouseCursor.clickable,
                                   onTap: () => _pickDefaultProfile(context),
                                   child: Padding(
                                     padding: const EdgeInsets.all(16),
@@ -1112,6 +1113,7 @@ class SettingsView extends StatelessWidget {
                                   height: 1,
                                 ),
                                 InkWell(
+                                  mouseCursor: WidgetStateMouseCursor.clickable,
                                   onTap: () => _handleCalendarSyncTap(context),
                                   child: Padding(
                                     padding: const EdgeInsets.all(16),
@@ -1164,6 +1166,7 @@ class SettingsView extends StatelessWidget {
                                   height: 1,
                                 ),
                                 InkWell(
+                                  mouseCursor: WidgetStateMouseCursor.clickable,
                                   key: const Key('background-reminders-row'),
                                   onTap: () =>
                                       _openBackgroundRemindersSheet(context),
@@ -1231,6 +1234,7 @@ class SettingsView extends StatelessWidget {
                             child: Column(
                               children: [
                                 InkWell(
+                                  mouseCursor: WidgetStateMouseCursor.clickable,
                                   onTap:
                                       settings.autoDnd &&
                                           (dndService?.isSupported ?? false)
@@ -1293,6 +1297,7 @@ class SettingsView extends StatelessWidget {
                                   height: 1,
                                 ),
                                 InkWell(
+                                  mouseCursor: WidgetStateMouseCursor.clickable,
                                   key: const Key('timer-chime-sound-row'),
                                   onTap: () => _pickChimeSound(context),
                                   child: Padding(
@@ -1337,6 +1342,7 @@ class SettingsView extends StatelessWidget {
                                   height: 1,
                                 ),
                                 InkWell(
+                                  mouseCursor: WidgetStateMouseCursor.clickable,
                                   onTap: () => _pickCurrency(context),
                                   child: Padding(
                                     padding: const EdgeInsets.all(16),
@@ -1557,6 +1563,7 @@ class _AppearanceModeSwitcher extends StatelessWidget {
                       child: Material(
                         type: MaterialType.transparency,
                         child: InkWell(
+                          mouseCursor: WidgetStateMouseCursor.clickable,
                           borderRadius: BorderRadius.circular(
                             AppTokens.radiusFull,
                           ),
@@ -1900,6 +1907,7 @@ class _CloudSyncCard extends StatelessWidget {
                   ),
                   Divider(color: colors.outlineVariant, height: 1),
                   InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: const Key('sync-interval-row'),
                     onTap: onPickSyncInterval,
                     child: Padding(
@@ -2133,6 +2141,7 @@ class _LaunchOptionTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: enabled ? onTap : null,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

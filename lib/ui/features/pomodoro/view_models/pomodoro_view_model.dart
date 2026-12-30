@@ -129,14 +129,9 @@ class PomodoroViewModel extends ChangeNotifier {
       _state = _state.copyWith(remainingSeconds: remaining);
       notifyListeners();
     }
-    if (_state.mode == PomodoroMode.focus &&
-        _state.dndEnabled &&
-        !_focusDndApplied) {
+    if (_shouldApplyDnd(_state) && !_focusDndApplied) {
       _enqueue(() async {
-        if (!_state.isRunning ||
-            _state.mode != PomodoroMode.focus ||
-            !_state.dndEnabled ||
-            _focusDndApplied) {
+        if (!_state.isRunning || !_shouldApplyDnd(_state) || _focusDndApplied) {
           return;
         }
         final enabled = await _dnd.enableFocusDnd();
@@ -145,6 +140,14 @@ class PomodoroViewModel extends ChangeNotifier {
         }
       });
     }
+  }
+
+  bool _shouldApplyDnd(PomodoroState s) {
+    if (!s.dndEnabled) return false;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
+      return true;
+    }
+    return s.mode == PomodoroMode.focus;
   }
 
   Future<void> flush() => _pendingWrite;
@@ -173,8 +176,7 @@ class PomodoroViewModel extends ChangeNotifier {
     };
     final ongoingSubtitle =
         'Session ${stateSnapshot.sessionIndex} of ${stateSnapshot.totalSessions}';
-    final shouldDnd =
-        stateSnapshot.mode == PomodoroMode.focus && stateSnapshot.dndEnabled;
+    final shouldDnd = _shouldApplyDnd(stateSnapshot);
 
     _enqueue(() async {
       if (!await _notifications.hasPermission()) {

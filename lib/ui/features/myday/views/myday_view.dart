@@ -651,6 +651,8 @@ class _MyDayViewState extends State<MyDayView> {
                                     ),
                                     clipBehavior: Clip.antiAlias,
                                     child: InkWell(
+                                      mouseCursor:
+                                          WidgetStateMouseCursor.clickable,
                                       onTap: () {
                                         _clearSelection();
                                         vm.togglePause();
@@ -739,6 +741,7 @@ class _MyDayViewState extends State<MyDayView> {
                                   ),
                                 ),
                                 InkWell(
+                                  mouseCursor: WidgetStateMouseCursor.clickable,
                                   onTap: () {
                                     _clearSelection();
                                     setState(
@@ -1051,6 +1054,8 @@ class _MyDayViewState extends State<MyDayView> {
                                             height: 1,
                                           ),
                                           InkWell(
+                                            mouseCursor:
+                                                WidgetStateMouseCursor.clickable,
                                             key: const Key(
                                               'toggle-more-events-button',
                                             ),
@@ -1210,6 +1215,8 @@ class _MyDayViewState extends State<MyDayView> {
                                     ),
                                     clipBehavior: Clip.antiAlias,
                                     child: InkWell(
+                                      mouseCursor:
+                                          WidgetStateMouseCursor.clickable,
                                       key: const Key(
                                         'draft-todo-reminder-button',
                                       ),
@@ -1275,6 +1282,8 @@ class _MyDayViewState extends State<MyDayView> {
                                     ),
                                     clipBehavior: Clip.antiAlias,
                                     child: InkWell(
+                                      mouseCursor:
+                                          WidgetStateMouseCursor.clickable,
                                       onTap: _showDraftTodoReminderDialog,
                                       child: Padding(
                                         padding: const EdgeInsets.fromLTRB(
@@ -1307,6 +1316,9 @@ class _MyDayViewState extends State<MyDayView> {
                                             ),
                                             const SizedBox(width: 4),
                                             InkWell(
+                                              mouseCursor:
+                                                  WidgetStateMouseCursor
+                                                      .clickable,
                                               key: const Key(
                                                 'clear-draft-reminder-button',
                                               ),
@@ -1445,6 +1457,7 @@ class _ProfileChip extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           onLongPress: onLongPress,
           child: Padding(
@@ -1816,10 +1829,12 @@ class _RoutineBlockRow extends StatelessWidget {
       isCompleted: block.isCompleted,
       onSetCompleted: onSetCompleted,
       onDragStart: onDragStart,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: showActions ? onDismissSelection : null,
-        onLongPress: onLongPress,
+      child: MouseRegion(
+        cursor: showActions ? SystemMouseCursors.click : MouseCursor.defer,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: showActions ? onDismissSelection : null,
+          onLongPress: onLongPress,
         child: AnimatedContainer(
           duration: AppMotion.resolveDuration(context, AppMotion.micro),
           curve: AppMotion.emphasizedDecelerate,
@@ -1896,6 +1911,7 @@ class _RoutineBlockRow extends StatelessWidget {
             ],
           ),
         ),
+        ),
       ),
     );
   }
@@ -1942,10 +1958,12 @@ class _TodoRow extends StatelessWidget {
       isCompleted: todo.isCompleted,
       onSetCompleted: onSetCompleted,
       onDragStart: onDragStart,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: showActions ? onDismissSelection : null,
-        onLongPress: onLongPress,
+      child: MouseRegion(
+        cursor: showActions ? SystemMouseCursors.click : MouseCursor.defer,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: showActions ? onDismissSelection : null,
+          onLongPress: onLongPress,
         child: AnimatedContainer(
           duration: AppMotion.resolveDuration(context, AppMotion.micro),
           curve: AppMotion.emphasizedDecelerate,
@@ -1986,34 +2004,37 @@ class _TodoRow extends StatelessWidget {
                       ),
                       if (reminder != null) ...[
                         const SizedBox(height: 4),
-                        GestureDetector(
-                          onTap: onSetReminder,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.notifications_active_outlined,
-                                size: 13,
-                                color: todo.isCompleted
-                                    ? colors.onSurfaceVariant
-                                    : colors.primary,
-                              ),
-                              const SizedBox(width: 4),
-                              Flexible(
-                                child: Text(
-                                  HomeBaseFormatters.formatReminder(
-                                    reminder,
-                                    use24Hour: use24Hour,
-                                  ),
-                                  style: HomeBaseTypography.labelSm(
-                                    color: todo.isCompleted
-                                        ? colors.onSurfaceVariant
-                                        : colors.primary,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: onSetReminder,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.notifications_active_outlined,
+                                  size: 13,
+                                  color: todo.isCompleted
+                                      ? colors.onSurfaceVariant
+                                      : colors.primary,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    HomeBaseFormatters.formatReminder(
+                                      reminder,
+                                      use24Hour: use24Hour,
+                                    ),
+                                    style: HomeBaseTypography.labelSm(
+                                      color: todo.isCompleted
+                                          ? colors.onSurfaceVariant
+                                          : colors.primary,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],
@@ -2030,6 +2051,7 @@ class _TodoRow extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -2336,6 +2358,7 @@ class _TodoReminderDialogState extends State<_TodoReminderDialog> {
               ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: const Key('reminder-date-picker-button'),
                 onTap: () async {
                   final picked = await widget.onPickDate(_selectedDate);
@@ -2451,6 +2474,7 @@ class _TimePickerButton extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),

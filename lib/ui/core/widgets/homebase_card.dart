@@ -59,6 +59,7 @@ class _HomeBaseCardState extends State<HomeBaseCard> {
         type: MaterialType.transparency,
         child: isInteractive
             ? InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 onTap: widget.onTap,
                 onLongPress: widget.onLongPress,
                 onHighlightChanged: (highlighted) {

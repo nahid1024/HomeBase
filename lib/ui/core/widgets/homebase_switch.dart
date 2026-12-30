@@ -28,36 +28,39 @@ class HomeBaseSwitch extends StatelessWidget {
     return Semantics(
       toggled: value,
       label: semanticsLabel,
-      child: GestureDetector(
-        onTap: () => onChanged(!value),
-        child: AnimatedContainer(
-          duration: duration,
-          curve: AppMotion.emphasizedDecelerate,
-          width: 44,
-          height: 24,
-          padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(
-            color: value ? colors.primary : colors.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(AppTokens.radiusFull),
-            border: value
-                ? null
-                : Border.all(color: colors.outlineVariant, width: 1),
-          ),
-          child: AnimatedAlign(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () => onChanged(!value),
+          child: AnimatedContainer(
             duration: duration,
             curve: AppMotion.emphasizedDecelerate,
-            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-            child: Container(
-              width: 18,
-              height: 18,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: value
-                    ? colors.onPrimary
-                    : colors.surfaceContainerLowest,
-                border: value
-                    ? null
-                    : Border.all(color: colors.outlineVariant, width: 1),
+            width: 44,
+            height: 24,
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: value ? colors.primary : colors.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(AppTokens.radiusFull),
+              border: value
+                  ? null
+                  : Border.all(color: colors.outlineVariant, width: 1),
+            ),
+            child: AnimatedAlign(
+              duration: duration,
+              curve: AppMotion.emphasizedDecelerate,
+              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+              child: Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: value
+                      ? colors.onPrimary
+                      : colors.surfaceContainerLowest,
+                  border: value
+                      ? null
+                      : Border.all(color: colors.outlineVariant, width: 1),
+                ),
               ),
             ),
           ),
